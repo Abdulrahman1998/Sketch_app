@@ -25,7 +25,13 @@ padding:6px 12px;border-radius:16px;font:inherit;font-size:12px;font-variant-num
 #menu button{background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:12px;border-radius:8px;touch-action:manipulation}
 #menu button:active{background:var(--on)}
 #toast{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:#222;color:var(--fg);padding:8px 14px;border-radius:16px;font-size:13px;pointer-events:none;white-space:nowrap}
-#save[hidden],#menu[hidden],#toast[hidden]{display:none}
+#toolBtn{position:relative}
+#toolBtn::after{content:"";position:absolute;right:5px;bottom:5px;border:4px solid transparent;border-right-color:#888;border-bottom-color:#888}
+#tmenu{position:absolute;left:8px;bottom:8px;background:#161616;border:1px solid #333;border-radius:14px;padding:4px;display:flex;flex-direction:column;min-width:160px}
+#tmenu button{display:flex;align-items:center;gap:12px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:11px 12px;border-radius:10px;touch-action:manipulation}
+#tmenu button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tmenu button.on{background:var(--on)}
+#save[hidden],#menu[hidden],#toast[hidden],#tmenu[hidden]{display:none}
 #hint{position:absolute;inset:0;display:grid;place-items:center;color:#4a4a4a;text-align:center;padding:0 40px;pointer-events:none}
 #hint[hidden]{display:none}
 #bar{background:var(--bar);border-top:1px solid var(--line)}
@@ -36,10 +42,10 @@ padding:6px 12px;border-radius:16px;font:inherit;font-size:12px;font-variant-num
 .custom{appearance:none;-webkit-appearance:none;background:conic-gradient(#f55,#fd5,#5f8,#5df,#58f,#d5f,#f55)}
 .custom::-webkit-color-swatch-wrapper,.custom::-webkit-color-swatch,.custom::-moz-color-swatch{opacity:0;border:0;padding:0}
 #tools{gap:2px;padding:0 8px 8px}
-#dotw{width:32px;height:40px;display:grid;place-items:center;flex:none}
+#dotw{width:28px;height:40px;display:grid;place-items:center;flex:none}
 #dot{border-radius:50%;background:#fff}
 #size{flex:1;min-width:0;margin:0 6px;accent-color:#fff;height:40px}
-.btn{flex:none;width:42px;height:42px;display:grid;place-items:center;border:0;border-radius:12px;background:none;color:var(--fg);touch-action:manipulation}
+.btn{flex:none;width:40px;height:40px;display:grid;place-items:center;border:0;border-radius:12px;background:none;color:var(--fg);touch-action:manipulation}
 .btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .btn:disabled{opacity:.28}
 .btn.on{background:var(--on)}
@@ -58,10 +64,12 @@ padding:6px 12px;border-radius:16px;font:inherit;font-size:12px;font-variant-num
     <button data-k="svg">Vector (SVG)</button>
   </div>
   <div id="toast" hidden></div>
+  <div id="tmenu" hidden></div>
 </div>
 <div id="bar">
   <div class="row" id="colors"></div>
   <div class="row" id="tools">
+    <button class="btn" id="toolBtn" aria-label="Choose tool"></button>
     <div id="dotw"><div id="dot"></div></div>
     <input id="size" type="range" min="0.5" max="40" step="0.5" value="3" aria-label="Brush size">
     <button class="btn" id="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
@@ -77,7 +85,7 @@ const cv=$('cv'),ctx=cv.getContext('2d');
 const base=document.createElement('canvas'),bx=base.getContext('2d');
 const COLORS=['#ffffff','#ff5a5f','#ffa94d','#ffe066','#69db7c','#4dd0e1','#b197fc'];
 let dpr=1,W=0,H=0,v={x:0,y:0,z:1},strokes=[],redo=[],cur=null;
-let color='#ffffff',size=3,grid=true,dirty=true,raf=0;
+let color='#ffffff',size=3,grid=true,dirty=true,raf=0,tool='pen';
 
 try{
   const s=JSON.parse(localStorage.getItem('sketch-v1')||'null');
@@ -95,6 +103,12 @@ function setT(c){c.setTransform(dpr*v.z,0,0,dpr*v.z,dpr*v.x,dpr*v.y)}
 function path(c,s){
   const p=s.p,n=p.length;
   c.beginPath();
+  if(s.t){
+    c.strokeStyle=s.c;c.lineWidth=s.w;c.lineJoin=s.t==='r'?'miter':'round';
+    if(s.t==='c')c.arc((p[0]+p[2])/2,(p[1]+p[3])/2,Math.abs(p[2]-p[0])/2,0,6.2832);
+    else c.rect(p[0],p[1],p[2]-p[0],p[3]-p[1]);
+    c.stroke();return;
+  }
   if(n<4){c.arc(p[0],p[1],s.w/2,0,6.2832);c.fillStyle=s.c;c.fill();return}
   c.moveTo(p[0],p[1]);
   for(let i=2;i<n-2;i+=2)c.quadraticCurveTo(p[i],p[i+1],(p[i]+p[i+2])/2,(p[i+1]+p[i+3])/2);
@@ -179,8 +193,18 @@ function add(p){
   if(dx*dx+dy*dy<1.5)return;
   q.push(x,y);
 }
+function shape(p){
+  const [x,y]=toW(p),o=cur.sh,q=cur.p,dx=x-o[0],dy=y-o[1];
+  if(tool==='circle'){const r=Math.hypot(dx,dy);q[0]=o[0]-r;q[1]=o[1]-r;q[2]=o[0]+r;q[3]=o[1]+r}
+  else if(tool==='square'){const m=Math.max(Math.abs(dx),Math.abs(dy));q[0]=o[0];q[1]=o[1];q[2]=o[0]+(dx<0?-m:m);q[3]=o[1]+(dy<0?-m:m)}
+  else{q[0]=o[0];q[1]=o[1];q[2]=x;q[3]=y}
+}
 function commit(){
   if(!cur)return;
+  if(cur.sh){
+    const q=cur.p;delete cur.sh;
+    if(Math.hypot(q[2]-q[0],q[3]-q[1])*v.z<3){cur=null;sched();return}
+  }
   cur.p=cur.p.map(n=>+n.toFixed(4));
   strokes.push(cur);redo=[];
   setT(bx);path(bx,cur);
@@ -197,7 +221,7 @@ cv.addEventListener('pointerdown',e=>{
   if(P.size===1){
     mode=1;
     const [x,y]=toW(P.get(e.pointerId));
-    cur={c:color,w:size/v.z,p:[x,y]};
+    cur=tool==='pen'?{c:color,w:size/v.z,p:[x,y]}:{c:color,w:size/v.z,p:[x,y,x,y],sh:[x,y],t:tool==='circle'?'c':tool==='line'?undefined:'r'};
     sched();
   }else{
     if(cur){if(cur.p.length>=16)commit();else cur=null}
@@ -208,7 +232,7 @@ cv.addEventListener('pointermove',e=>{
   if(!P.has(e.pointerId))return;
   if(mode===1&&cur){
     const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];
-    for(const ev of (evs.length?evs:[e])){const p=pos(ev);P.set(e.pointerId,p);add(p)}
+    for(const ev of (evs.length?evs:[e])){const p=pos(ev);P.set(e.pointerId,p);if(cur.sh)shape(p);else add(p)}
     sched();
   }else{
     P.set(e.pointerId,pos(e));
@@ -255,6 +279,26 @@ function dot(){
   const d=$('dot'),s=Math.max(2,Math.min(size,28));
   d.style.width=d.style.height=s+'px';d.style.background=color;
 }
+const ICON={
+  pen:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
+  line:'<path d="M5 19L19 5"/>',
+  circle:'<circle cx="12" cy="12" r="8"/>',
+  square:'<rect x="5" y="5" width="14" height="14"/>',
+  rect:'<rect x="3" y="7" width="18" height="10"/>'
+};
+const NAMES={pen:'Pen',line:'Line',circle:'Circle',square:'Square',rect:'Rectangle'};
+const svgI=k=>`<svg viewBox="0 0 24 24">${ICON[k]}</svg>`;
+function setTool(k){
+  tool=k;$('toolBtn').innerHTML=svgI(k);$('tmenu').hidden=true;
+  [...$('tmenu').children].forEach(b=>b.classList.toggle('on',b.dataset.k===k));
+}
+for(const k in ICON){
+  const b=document.createElement('button');
+  b.dataset.k=k;b.innerHTML=svgI(k)+'<span>'+NAMES[k]+'</span>';
+  b.onclick=()=>setTool(k);$('tmenu').appendChild(b);
+}
+$('toolBtn').onclick=()=>{$('menu').hidden=true;$('tmenu').hidden=!$('tmenu').hidden};
+setTool('pen');
 $('size').value=size;
 $('size').oninput=e=>{size=+e.target.value;dot();save()};
 $('undo').onclick=()=>{if(!strokes.length)return;redo.push(strokes.pop());dirty=true;sched();save()};
@@ -306,7 +350,7 @@ function png(bb,s){
   const c=o.getContext('2d');
   c.fillStyle='#000';c.fillRect(0,0,o.width,o.height);
   c.setTransform(s,0,0,s,-bb.x*s,-bb.y*s);
-  for(const k of strokes)path(c,{c:safe(k.c),p:k.p,w:Math.max(k.w,1.2/s)});
+  for(const k of strokes)path(c,{c:safe(k.c),p:k.p,t:k.t,w:Math.max(k.w,1.2/s)});
   return new Promise(r=>o.toBlob(r,'image/png'));
 }
 function svg(bb){
@@ -314,6 +358,8 @@ function svg(bb){
   let o='';
   for(const s of strokes){
     const p=s.p,n=p.length,col=safe(s.c);
+    if(s.t==='c'){o+=`<circle cx="${f((p[0]+p[2])/2)}" cy="${f((p[1]+p[3])/2)}" r="${f(Math.abs(p[2]-p[0])/2)}" fill="none" stroke="${col}" stroke-width="${f(s.w)}"/>`;continue}
+    if(s.t==='r'){o+=`<rect x="${f(Math.min(p[0],p[2]))}" y="${f(Math.min(p[1],p[3]))}" width="${f(Math.abs(p[2]-p[0]))}" height="${f(Math.abs(p[3]-p[1]))}" fill="none" stroke="${col}" stroke-width="${f(s.w)}"/>`;continue}
     if(n<4){o+=`<circle cx="${p[0]}" cy="${p[1]}" r="${f(s.w/2)}" fill="${col}"/>`;continue}
     let d=`M${p[0]} ${p[1]}`;
     for(let i=2;i<n-2;i+=2)d+=`Q${p[i]} ${p[i+1]} ${f((p[i]+p[i+2])/2)} ${f((p[i+1]+p[i+3])/2)}`;
@@ -340,9 +386,9 @@ async function doSave(kind){
     toast(c==='declined'?'Save cancelled':c==='host_unavailable'?'Open in a browser to save':'Could not save');
   }
 }
-$('save').onclick=()=>{$('menu').hidden=!$('menu').hidden};
+$('save').onclick=()=>{$('tmenu').hidden=true;$('menu').hidden=!$('menu').hidden};
 $('menu').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k)doSave(k)};
-cv.addEventListener('pointerdown',()=>{$('menu').hidden=true});
+cv.addEventListener('pointerdown',()=>{$('menu').hidden=true;$('tmenu').hidden=true});
 
 /* ---------- autosave ---------- */
 let st=0;
