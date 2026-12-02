@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%8F%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<title>Sketch</title>
+<style>
+:root{box-sizing:border-box;color-scheme:dark;--bg:#000;--bar:#0d0d0d;--fg:#ececec;--dim:#777;--line:#242424;--on:#2a2a2a;
+padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);overflow:hidden;overscroll-behavior:none;
+font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body{display:flex;flex-direction:column}
+#stage{position:relative;flex:1;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#zoom{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.7);border:1px solid var(--line);color:var(--dim);
+padding:6px 12px;border-radius:16px;font:inherit;font-size:12px;font-variant-numeric:tabular-nums;touch-action:manipulation}
+#save{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.7);border:1px solid var(--line);color:var(--fg);padding:6px 14px;border-radius:16px;font:inherit;font-size:12px;touch-action:manipulation}
+#menu{position:absolute;top:44px;left:8px;background:#161616;border:1px solid #333;border-radius:12px;padding:4px;display:flex;flex-direction:column;min-width:170px}
+#menu button{background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:12px;border-radius:8px;touch-action:manipulation}
+#menu button:active{background:var(--on)}
+#toast{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:#222;color:var(--fg);padding:8px 14px;border-radius:16px;font-size:13px;pointer-events:none;white-space:nowrap}
+#save[hidden],#menu[hidden],#toast[hidden]{display:none}
+#hint{position:absolute;inset:0;display:grid;place-items:center;color:#4a4a4a;text-align:center;padding:0 40px;pointer-events:none}
+#hint[hidden]{display:none}
+#bar{background:var(--bar);border-top:1px solid var(--line)}
+.row{display:flex;align-items:center}
+#colors{gap:10px;padding:10px 14px 8px;overflow-x:auto;scrollbar-width:none}
+.sw{flex:none;width:30px;height:30px;border-radius:50%;border:0;padding:0;touch-action:manipulation}
+.sw.on{outline:2px solid #fff;outline-offset:2px}
+.custom{appearance:none;-webkit-appearance:none;background:conic-gradient(#f55,#fd5,#5f8,#5df,#58f,#d5f,#f55)}
+.custom::-webkit-color-swatch-wrapper,.custom::-webkit-color-swatch,.custom::-moz-color-swatch{opacity:0;border:0;padding:0}
+#tools{gap:2px;padding:0 8px 8px}
+#dotw{width:32px;height:40px;display:grid;place-items:center;flex:none}
+#dot{border-radius:50%;background:#fff}
+#size{flex:1;min-width:0;margin:0 6px;accent-color:#fff;height:40px}
+.btn{flex:none;width:42px;height:42px;display:grid;place-items:center;border:0;border-radius:12px;background:none;color:var(--fg);touch-action:manipulation}
+.btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.btn:disabled{opacity:.28}
+.btn.on{background:var(--on)}
+.btn.arm{background:#5a1d1d;color:#ff8a8a}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="hint">Draw with one finger. Pinch with two to zoom and move.</div>
+  <button id="zoom" aria-label="Fit drawing to screen">×1.0</button>
+  <button id="save" hidden>Save</button>
+  <div id="menu" hidden>
+    <button data-k="png">Whole drawing (PNG)</button>
+    <button data-k="view">Current view (PNG)</button>
+    <button data-k="svg">Vector (SVG)</button>
+  </div>
+  <div id="toast" hidden></div>
+</div>
+<div id="bar">
+  <div class="row" id="colors"></div>
+  <div class="row" id="tools">
+    <div id="dotw"><div id="dot"></div></div>
+    <input id="size" type="range" min="0.5" max="40" step="0.5" value="3" aria-label="Brush size">
+    <button class="btn" id="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
+    <button class="btn" id="redo" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
+    <button class="btn" id="gridBtn" aria-label="Show or hide grid"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.33h16M4 14.67h16M9.33 4v16M14.67 4v16"/></svg></button>
+    <button class="btn" id="clear" aria-label="Clear canvas (tap twice)"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+  </div>
+</div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d');
+const base=document.createElement('canvas'),bx=base.getContext('2d');
+const COLORS=['#ffffff','#ff5a5f','#ffa94d','#ffe066','#69db7c','#4dd0e1','#b197fc'];
+let dpr=1,W=0,H=0,v={x:0,y:0,z:1},strokes=[],redo=[],cur=null;
+let color='#ffffff',size=3,grid=true,dirty=true,raf=0;
+
+try{
+  const s=JSON.parse(localStorage.getItem('sketch-v1')||'null');
+  if(s){
+    if(Array.isArray(s.strokes))strokes=s.strokes;
+    if(s.v&&isFinite(s.v.z))v=s.v;
+    if(typeof s.color==='string')color=s.color;
+    if(s.size>0)size=s.size;
+    grid=s.grid!==false;
+  }
+}catch(e){}
+
+/* ---------- rendering ---------- */
+function setT(c){c.setTransform(dpr*v.z,0,0,dpr*v.z,dpr*v.x,dpr*v.y)}
+function path(c,s){
+  const p=s.p,n=p.length;
+  c.beginPath();
+  if(n<4){c.arc(p[0],p[1],s.w/2,0,6.2832);c.fillStyle=s.c;c.fill();return}
+  c.moveTo(p[0],p[1]);
+  for(let i=2;i<n-2;i+=2)c.quadraticCurveTo(p[i],p[i+1],(p[i]+p[i+2])/2,(p[i+1]+p[i+3])/2);
+  c.lineTo(p[n-2],p[n-1]);
+  c.strokeStyle=s.c;c.lineWidth=s.w;c.lineCap='round';c.lineJoin='round';c.stroke();
+}
+function drawGrid(c){
+  c.setTransform(dpr,0,0,dpr,0,0);
+  const z=v.z,min=28/z,pw=Math.pow(10,Math.floor(Math.log10(min)));
+  let st=pw*10;
+  for(const m of [1,2,5,10]){if(m*pw>=min){st=m*pw;break}}
+  const x0=Math.floor(-v.x/z/st),x1=Math.ceil((W-v.x)/z/st);
+  const y0=Math.floor(-v.y/z/st),y1=Math.ceil((H-v.y)/z/st);
+  for(let pass=0;pass<2;pass++){
+    c.beginPath();
+    for(let i=x0;i<=x1;i++){
+      if((i%5===0)!==(pass===1))continue;
+      const sx=Math.round(i*st*z+v.x)+.5;c.moveTo(sx,0);c.lineTo(sx,H);
+    }
+    for(let i=y0;i<=y1;i++){
+      if((i%5===0)!==(pass===1))continue;
+      const sy=Math.round(i*st*z+v.y)+.5;c.moveTo(0,sy);c.lineTo(W,sy);
+    }
+    c.strokeStyle=pass?'rgba(255,255,255,.22)':'rgba(255,255,255,.09)';
+    c.lineWidth=1;c.stroke();
+  }
+}
+function rebuild(){
+  bx.setTransform(1,0,0,1,0,0);
+  bx.fillStyle='#000';bx.fillRect(0,0,base.width,base.height);
+  if(grid)drawGrid(bx);
+  setT(bx);
+  for(const s of strokes)path(bx,s);
+  dirty=false;
+}
+function frame(){
+  raf=0;
+  if(dirty)rebuild();
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.drawImage(base,0,0);
+  if(cur){setT(ctx);path(ctx,cur)}
+  ui();
+}
+function sched(){if(!raf)raf=requestAnimationFrame(frame)}
+function resize(){
+  const r=cv.getBoundingClientRect();
+  dpr=Math.min(window.devicePixelRatio||1,3);W=r.width;H=r.height;
+  cv.width=base.width=Math.max(1,Math.round(W*dpr));
+  cv.height=base.height=Math.max(1,Math.round(H*dpr));
+  dirty=true;sched();
+}
+new ResizeObserver(resize).observe(cv);
+
+/* ---------- view ---------- */
+const clampZ=z=>Math.min(500,Math.max(0.1,z));
+function zoomAt(p,f){
+  const wx=(p.x-v.x)/v.z,wy=(p.y-v.y)/v.z,z=clampZ(v.z*f);
+  v.z=z;v.x=p.x-wx*z;v.y=p.y-wy*z;dirty=true;sched();save();
+}
+function fit(){
+  if(!strokes.length){v={x:W/2,y:H/2,z:1}}
+  else{
+    let a=1/0,b=1/0,c=-1/0,d=-1/0;
+    for(const s of strokes)for(let i=0;i<s.p.length;i+=2){
+      const x=s.p[i],y=s.p[i+1];
+      if(x<a)a=x;if(x>c)c=x;if(y<b)b=y;if(y>d)d=y;
+    }
+    const m=40,w=Math.max(c-a,1e-3),h=Math.max(d-b,1e-3);
+    const z=clampZ(Math.min((W-2*m)/w,(H-2*m)/h));
+    v={z,x:W/2-(a+c)/2*z,y:H/2-(b+d)/2*z};
+  }
+  dirty=true;sched();save();
+}
+
+/* ---------- input ---------- */
+const P=new Map();let mode=0,g=null; // 0 idle, 1 drawing, 2 pinch, 3 wait for lift
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+const toW=p=>[(p.x-v.x)/v.z,(p.y-v.y)/v.z];
+function add(p){
+  const [x,y]=toW(p),q=cur.p,n=q.length;
+  const dx=(x-q[n-2])*v.z,dy=(y-q[n-1])*v.z;
+  if(dx*dx+dy*dy<1.5)return;
+  q.push(x,y);
+}
+function commit(){
+  if(!cur)return;
+  cur.p=cur.p.map(n=>+n.toFixed(4));
+  strokes.push(cur);redo=[];
+  setT(bx);path(bx,cur);
+  cur=null;sched();
+}
+function startG(){
+  const [a,b]=[...P.values()];
+  g={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:v.z,wx:((a.x+b.x)/2-v.x)/v.z,wy:((a.y+b.y)/2-v.y)/v.z};
+}
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  cv.setPointerCapture(e.pointerId);
+  P.set(e.pointerId,pos(e));
+  if(P.size===1){
+    mode=1;
+    const [x,y]=toW(P.get(e.pointerId));
+    cur={c:color,w:size/v.z,p:[x,y]};
+    sched();
+  }else{
+    if(cur){if(cur.p.length>=16)commit();else cur=null}
+    mode=2;startG();sched();
+  }
+});
+cv.addEventListener('pointermove',e=>{
+  if(!P.has(e.pointerId))return;
+  if(mode===1&&cur){
+    const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];
+    for(const ev of (evs.length?evs:[e])){const p=pos(ev);P.set(e.pointerId,p);add(p)}
+    sched();
+  }else{
+    P.set(e.pointerId,pos(e));
+    if(mode===2&&P.size>=2){
+      const [a,b]=[...P.values()];
+      const d=Math.hypot(a.x-b.x,a.y-b.y)||1,z=clampZ(g.z*d/g.d);
+      v.z=z;v.x=(a.x+b.x)/2-g.wx*z;v.y=(a.y+b.y)/2-g.wy*z;
+      dirty=true;sched();
+    }
+  }
+});
+function up(e,cancel){
+  if(!P.has(e.pointerId))return;
+  P.delete(e.pointerId);
+  if(mode===1&&cur){if(cancel)cur=null;else commit()}
+  if(P.size===0){mode=0;g=null;save();sched()}
+  else if(mode===2){if(P.size>=2)startG();else mode=3}
+}
+cv.addEventListener('pointerup',e=>up(e,false));
+cv.addEventListener('pointercancel',e=>up(e,true));
+cv.addEventListener('wheel',e=>{
+  e.preventDefault();
+  zoomAt(pos(e),Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0015)));
+},{passive:false});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ---------- toolbar ---------- */
+const cb=$('colors');
+function setColor(c){color=c;mark();dot();save()}
+COLORS.forEach(c=>{
+  const b=document.createElement('button');
+  b.className='sw';b.style.background=c;b.dataset.c=c;b.setAttribute('aria-label','Color '+c);
+  b.onclick=()=>setColor(c);cb.appendChild(b);
+});
+const ci=document.createElement('input');
+ci.type='color';ci.className='sw custom';ci.value=/^#[0-9a-f]{6}$/i.test(color)?color:'#ffffff';
+ci.setAttribute('aria-label','Custom color');
+ci.oninput=()=>setColor(ci.value);cb.appendChild(ci);
+function mark(){
+  [...cb.children].forEach(b=>b.classList.toggle('on',b.dataset.c?b.dataset.c===color:!COLORS.includes(color)));
+}
+function dot(){
+  const d=$('dot'),s=Math.max(2,Math.min(size,28));
+  d.style.width=d.style.height=s+'px';d.style.background=color;
+}
+$('size').value=size;
+$('size').oninput=e=>{size=+e.target.value;dot();save()};
+$('undo').onclick=()=>{if(!strokes.length)return;redo.push(strokes.pop());dirty=true;sched();save()};
+$('redo').onclick=()=>{if(!redo.length)return;strokes.push(redo.pop());dirty=true;sched();save()};
+$('gridBtn').onclick=()=>{grid=!grid;dirty=true;sched();save()};
+$('zoom').onclick=fit;
+let armed=0;
+$('clear').onclick=()=>{
+  const b=$('clear');
+  if(!armed){armed=setTimeout(()=>{armed=0;b.classList.remove('arm')},2500);b.classList.add('arm');return}
+  clearTimeout(armed);armed=0;b.classList.remove('arm');
+  strokes=[];redo=[];v={x:0,y:0,z:1};dirty=true;sched();save();
+};
+function ui(){
+  $('zoom').textContent='×'+(v.z<10?v.z.toFixed(1):Math.round(v.z))+' · fit';
+  $('undo').disabled=!strokes.length;
+  $('redo').disabled=!redo.length;
+  $('gridBtn').classList.toggle('on',grid);
+  $('hint').hidden=strokes.length>0||!!cur;
+}
+
+/* ---------- export ---------- */
+let dl=null,tt=0;
+const toast=m=>{const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>{t.hidden=true},2400)};
+dl={save:({filename,data})=>{
+  const b=data instanceof Blob?data:new Blob([data],{type:'image/svg+xml'});
+  const u=URL.createObjectURL(b),a=document.createElement('a');
+  a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),4000);
+  return Promise.resolve({status:'saved'});
+}};
+$('save').hidden=false;
+function bounds(){
+  let a=1/0,b=1/0,c=-1/0,d=-1/0;
+  for(const s of strokes){
+    const r=s.w/2;
+    for(let i=0;i<s.p.length;i+=2){
+      const x=s.p[i],y=s.p[i+1];
+      if(x-r<a)a=x-r;if(x+r>c)c=x+r;if(y-r<b)b=y-r;if(y+r>d)d=y+r;
+    }
+  }
+  const m=Math.max(c-a,d-b)*0.05;
+  return{x:a-m,y:b-m,w:c-a+2*m,h:d-b+2*m};
+}
+const safe=c=>/^#[0-9a-f]{3,8}$/i.test(c)?c:'#ffffff';
+function png(bb,s){
+  const o=document.createElement('canvas');
+  o.width=Math.max(1,Math.round(bb.w*s));o.height=Math.max(1,Math.round(bb.h*s));
+  const c=o.getContext('2d');
+  c.fillStyle='#000';c.fillRect(0,0,o.width,o.height);
+  c.setTransform(s,0,0,s,-bb.x*s,-bb.y*s);
+  for(const k of strokes)path(c,{c:safe(k.c),p:k.p,w:Math.max(k.w,1.2/s)});
+  return new Promise(r=>o.toBlob(r,'image/png'));
+}
+function svg(bb){
+  const f=n=>+n.toFixed(4);
+  let o='';
+  for(const s of strokes){
+    const p=s.p,n=p.length,col=safe(s.c);
+    if(n<4){o+=`<circle cx="${p[0]}" cy="${p[1]}" r="${f(s.w/2)}" fill="${col}"/>`;continue}
+    let d=`M${p[0]} ${p[1]}`;
+    for(let i=2;i<n-2;i+=2)d+=`Q${p[i]} ${p[i+1]} ${f((p[i]+p[i+2])/2)} ${f((p[i+1]+p[i+3])/2)}`;
+    d+=`L${p[n-2]} ${p[n-1]}`;
+    o+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="${f(s.w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  const k=1600/Math.max(bb.w,bb.h),vb=`${f(bb.x)} ${f(bb.y)} ${f(bb.w)} ${f(bb.h)}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(bb.w*k)}" height="${Math.round(bb.h*k)}"><rect x="${f(bb.x)}" y="${f(bb.y)}" width="${f(bb.w)}" height="${f(bb.h)}" fill="#000"/>${o}</svg>`;
+}
+async function doSave(kind){
+  $('menu').hidden=true;
+  if(!strokes.length)return toast('Nothing to save yet');
+  if(!dl)return toast('Saving is not available here');
+  try{
+    let name,data;
+    if(kind==='svg'){name='sketch.svg';data=svg(bounds())}
+    else if(kind==='view'){name='sketch-view.png';data=await png({x:-v.x/v.z,y:-v.y/v.z,w:W/v.z,h:H/v.z},dpr*v.z)}
+    else{const bb=bounds();name='sketch.png';data=await png(bb,3000/Math.max(bb.w,bb.h))}
+    if(!data)throw{code:'bad_request'};
+    await dl.save({filename:name,data});
+    toast('Saved');
+  }catch(e){
+    const c=e&&e.code;
+    toast(c==='declined'?'Save cancelled':c==='host_unavailable'?'Open in a browser to save':'Could not save');
+  }
+}
+$('save').onclick=()=>{$('menu').hidden=!$('menu').hidden};
+$('menu').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k)doSave(k)};
+cv.addEventListener('pointerdown',()=>{$('menu').hidden=true});
+
+/* ---------- autosave ---------- */
+let st=0;
+function save(){
+  clearTimeout(st);
+  st=setTimeout(()=>{try{localStorage.setItem('sketch-v1',JSON.stringify({strokes,v,color,size,grid}))}catch(e){toast('Autosave is full. Use Save to keep a copy.')}},300);
+}
+mark();dot();
+if(!strokes.length&&v.x===0&&v.y===0)v={x:0,y:0,z:1};
+})();
+</script>
+</body>
+</html>
