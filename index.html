@@ -54,9 +54,9 @@ padding:6px 12px;border-radius:16px;font:inherit;font-size:12px;font-variant-num
   <button id="zoom" aria-label="Fit drawing to screen">×1.0</button>
   <button id="save" hidden>Save</button>
   <div id="menu" hidden>
-    <button data-k="png">Whole drawing (PNG)</button>
+    <button data-k="png">Whole drawing (max-quality PNG)</button>
     <button data-k="view">Current view (PNG)</button>
-    <button data-k="svg">Vector (SVG)</button>
+    <button data-k="svg">Vector SVG (infinite zoom)</button>
   </div>
   <div id="toast" hidden></div>
   <div id="tmenu" hidden></div>
@@ -326,7 +326,14 @@ function ui(){
 /* ---------- export ---------- */
 let dl=null,tt=0;
 const toast=m=>{const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>{t.hidden=true},2400)};
-try{if(window.claude&&claude.use)claude.use('downloads').then(d=>{dl=d;$('save').hidden=!d}).catch(()=>{})}catch(e){}
+dl={save:({filename,data})=>{
+  const b=data instanceof Blob?data:new Blob([data],{type:'image/svg+xml'});
+  const u=URL.createObjectURL(b),a=document.createElement('a');
+  a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),4000);
+  return Promise.resolve({status:'saved'});
+}};
+$('save').hidden=false;
 function bounds(){
   let a=1/0,b=1/0,c=-1/0,d=-1/0;
   for(const s of strokes){
@@ -344,6 +351,7 @@ function png(bb,s){
   const o=document.createElement('canvas');
   o.width=Math.max(1,Math.round(bb.w*s));o.height=Math.max(1,Math.round(bb.h*s));
   const c=o.getContext('2d');
+  if(!c)return Promise.resolve(null);
   c.fillStyle='#000';c.fillRect(0,0,o.width,o.height);
   c.setTransform(s,0,0,s,-bb.x*s,-bb.y*s);
   for(const k of strokes)path(c,{c:safe(k.c),p:k.p,t:k.t,w:Math.max(k.w,1.2/s)});
@@ -362,7 +370,7 @@ function svg(bb){
     d+=`L${p[n-2]} ${p[n-1]}`;
     o+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="${f(s.w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
-  const k=1600/Math.max(bb.w,bb.h),vb=`${f(bb.x)} ${f(bb.y)} ${f(bb.w)} ${f(bb.h)}`;
+  const k=4000/Math.max(bb.w,bb.h),vb=`${f(bb.x)} ${f(bb.y)} ${f(bb.w)} ${f(bb.h)}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(bb.w*k)}" height="${Math.round(bb.h*k)}"><rect x="${f(bb.x)}" y="${f(bb.y)}" width="${f(bb.w)}" height="${f(bb.h)}" fill="#000"/>${o}</svg>`;
 }
 async function doSave(kind){
@@ -373,7 +381,16 @@ async function doSave(kind){
     let name,data;
     if(kind==='svg'){name='sketch.svg';data=svg(bounds())}
     else if(kind==='view'){name='sketch-view.png';data=await png({x:-v.x/v.z,y:-v.y/v.z,w:W/v.z,h:H/v.z},dpr*v.z)}
-    else{const bb=bounds();name='sketch.png';data=await png(bb,3000/Math.max(bb.w,bb.h))}
+    else{
+      const bb=bounds(),L=Math.max(bb.w,bb.h);name='sketch.png';
+      /* biggest PNG the device can make: try large sizes first, fall back if the canvas fails */
+      for(const px of [16000,12000,8192,6000,4096,3000]){
+        const sc=px/L;
+        if(Math.round(bb.w*sc)*Math.round(bb.h*sc)>150e6)continue;
+        data=await png(bb,sc);
+        if(data&&data.size>0)break;data=null;
+      }
+    }
     if(!data)throw{code:'bad_request'};
     await dl.save({filename:name,data});
     toast('Saved');
