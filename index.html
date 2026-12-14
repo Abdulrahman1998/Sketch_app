@@ -205,6 +205,129 @@ function overlay(){
   ctx.setLineDash([]);
 }
 
+/* ---------- real eraser: cuts the strokes instead of painting over them ---------- */
+const rd4=n=>+n.toFixed(4);
+function circPts(s){
+  const cx=(s.p[0]+s.p[2])/2,cy=(s.p[1]+s.p[3])/2,R=Math.abs(s.p[2]-s.p[0])/2,o=[];
+  for(let i=0;i<=360;i++){const t=i*Math.PI/180;o.push(cx+R*Math.cos(t),cy+R*Math.sin(t))}
+  return o;
+}
+function rectPts(s){const [a,b,c,d]=s.p;return[a,b,c,b,c,d,a,d,a,b]}
+/* part of the segment P->Q (t from 0 to 1) that lies closer than r to the segment A->B */
+function capsIv(px,py,qx,qy,ax,ay,bx,by,r){
+  const dx=qx-px,dy=qy-py;
+  let lo=Infinity,hi=-Infinity;
+  const add=(a,b)=>{a=Math.max(a,0);b=Math.min(b,1);if(a<=b){if(a<lo)lo=a;if(b>hi)hi=b}};
+  const disk=(cx,cy)=>{
+    const fx=px-cx,fy=py-cy,A=dx*dx+dy*dy,B=2*(dx*fx+dy*fy),C=fx*fx+fy*fy-r*r;
+    if(A<1e-18){if(C<0)add(0,1);return}
+    const D=B*B-4*A*C;
+    if(D<0)return;
+    const q=Math.sqrt(D);add((-B-q)/(2*A),(-B+q)/(2*A));
+  };
+  disk(ax,ay);
+  if(bx!==ax||by!==ay){
+    disk(bx,by);
+    const L=Math.hypot(bx-ax,by-ay),ux=(bx-ax)/L,uy=(by-ay)/L;
+    const s0=(px-ax)*ux+(py-ay)*uy,ds=dx*ux+dy*uy,m0=-(px-ax)*uy+(py-ay)*ux,dm=-dx*uy+dy*ux;
+    let t0=0,t1=1,ok=true;
+    const clip=(p0,dp,l2,h2)=>{
+      if(Math.abs(dp)<1e-18){if(p0<l2||p0>h2)ok=false;return}
+      let a=(l2-p0)/dp,b=(h2-p0)/dp;
+      if(a>b){const t=a;a=b;b=t}
+      if(a>t0)t0=a;if(b<t1)t1=b;
+    };
+    clip(s0,ds,0,L);clip(m0,dm,-r,r);
+    if(ok&&t0<=t1)add(t0,t1);
+  }
+  return lo<=hi?[lo,hi]:null;
+}
+function eraseCut(list,E,legacy){
+  const ep=E.p,er=E.w/2,segs=[];
+  if(ep.length===2)segs.push([ep[0],ep[1],ep[0],ep[1]]);
+  else for(let i=0;i+3<ep.length;i+=2)segs.push([ep[i],ep[i+1],ep[i+2],ep[i+3]]);
+  const eb=sb({p:ep,w:E.w});
+  let changed=false,keepE=false;
+  const out=[];
+  for(const s of list){
+    const b=sb(s);
+    if(b[2]<eb[0]||b[0]>eb[2]||b[3]<eb[1]||b[1]>eb[3]){out.push(s);continue}
+    if(s.t==='x'){
+      const ex=[s.p[0]-er,s.p[1]-er,s.p[2]+er,s.p[3]+er];
+      let hit=false;
+      for(const g of segs)if(segHit(g[0],g[1],g[2],g[3],ex)){hit=true;break}
+      if(hit){changed=true;if(legacy){keepE=true;out.push(s)}}else out.push(s);
+      continue;
+    }
+    const pts=s.t==='c'?circPts(s):s.t==='r'?rectPts(s):s.p,sg=!!(s.t||s.sg),rr=er+s.w/2;
+    if(pts.length===2){
+      let hit=false;
+      for(const g of segs)if(capsIv(pts[0],pts[1],pts[0],pts[1],g[0],g[1],g[2],g[3],er+s.w/2)){hit=true;break}
+      if(hit)changed=true;else out.push(s);
+      continue;
+    }
+    const pieces=[];
+    let cur=null,open=false,hit=false;
+    const flush=()=>{if(cur&&cur.length>=4)pieces.push(cur);cur=null};
+    for(let i=0;i+3<pts.length;i+=2){
+      const px=pts[i],py=pts[i+1],qx=pts[i+2],qy=pts[i+3],dx=qx-px,dy=qy-py,len=Math.hypot(dx,dy);
+      const iv=[];
+      if(!(Math.max(px,qx)<eb[0]-rr||Math.min(px,qx)>eb[2]+rr||Math.max(py,qy)<eb[1]-rr||Math.min(py,qy)>eb[3]+rr)){
+        for(const g of segs){
+          if(Math.max(px,qx)<Math.min(g[0],g[2])-rr||Math.min(px,qx)>Math.max(g[0],g[2])+rr||Math.max(py,qy)<Math.min(g[1],g[3])-rr||Math.min(py,qy)>Math.max(g[1],g[3])+rr)continue;
+          const t=capsIv(px,py,qx,qy,g[0],g[1],g[2],g[3],rr);
+          if(t)iv.push(t);
+        }
+      }
+      if(iv.length)hit=true;
+      iv.sort((a,b2)=>a[0]-b2[0]);
+      const vis=[];
+      let t=0;
+      for(const [a,b2] of iv){if(a>t)vis.push([t,a]);if(b2>t)t=b2}
+      if(t<1)vis.push([t,1]);
+      let endsOpen=false,any=false;
+      for(const [a,b2] of vis){
+        if((b2-a)*len<1e-6)continue;
+        any=true;
+        const ax=px+a*dx,ay=py+a*dy,bx=px+b2*dx,by=py+b2*dy;
+        if(open&&a===0&&cur)cur.push(bx,by);
+        else{flush();cur=[ax,ay,bx,by]}
+        open=(b2===1);endsOpen=open;
+        if(b2<1){flush();open=false}
+      }
+      if(!any||!endsOpen){if(!endsOpen){flush();open=false}}
+    }
+    flush();
+    if(!hit){out.push(s);continue}
+    changed=true;
+    for(const pc of pieces){
+      const o={c:s.c,w:s.w,p:pc.map(rd4)};
+      if(sg)o.sg=1;
+      if(s.e)o.e=1;
+      out.push(o);
+    }
+  }
+  if(!changed)return list;
+  if(legacy&&keepE)out.push(E);
+  return out;
+}
+function bakeErasers(arr){
+  if(!arr.some(x=>x.e))return arr;
+  let out=[];
+  for(const x of arr){
+    if(x.e)out=eraseCut(out,x,true);
+    else out.push(x);
+  }
+  return out;
+}
+function doErase(E){
+  const before=strokes,after=eraseCut(before,E,false);
+  if(after===before)return;
+  strokes=after;
+  mvs.push({er:1,before,after,n:after.length});
+  redo=[];dirty=true;save();
+}
+
 /* ---------- text ---------- */
 const REF=100,LH=1.6,FONT='700 100px "Noto Sans","Noto Sans Arabic",sans-serif';
 const mx=document.createElement('canvas').getContext('2d');
@@ -248,7 +371,8 @@ function path(c,s){
   }
   if(n<4){c.arc(p[0],p[1],s.w/2,0,6.2832);c.fillStyle=s.c;c.fill();return}
   c.moveTo(p[0],p[1]);
-  for(let i=2;i<n-2;i+=2)c.quadraticCurveTo(p[i],p[i+1],(p[i]+p[i+2])/2,(p[i+1]+p[i+3])/2);
+  if(s.sg){for(let i=2;i<n-2;i+=2)c.lineTo(p[i],p[i+1])}
+  else for(let i=2;i<n-2;i+=2)c.quadraticCurveTo(p[i],p[i+1],(p[i]+p[i+2])/2,(p[i+1]+p[i+3])/2);
   c.lineTo(p[n-2],p[n-1]);
   c.strokeStyle=s.c;c.lineWidth=s.w;c.lineCap='round';c.lineJoin='round';c.stroke();
 }
@@ -341,6 +465,7 @@ function shape(p){
 }
 function commit(){
   if(!cur)return;
+  if(cur.e){const E=cur;cur=null;doErase(E);sched();return}
   if(cur.sh){
     const q=cur.p;delete cur.sh;
     if(Math.hypot(q[2]-q[0],q[3]-q[1])*v.z<3){cur=null;sched();return}
@@ -528,8 +653,8 @@ $('toolBtn').onclick=()=>{$('menu').hidden=true;$('tmenu').hidden=!$('tmenu').hi
 setTool('pen');
 $('size').value=size;
 $('size').oninput=e=>{size=+e.target.value;dot();if(ed){ed.f=size/v.z;placeTA()}save()};
-$('undo').onclick=()=>{commitText();const m=mvs[mvs.length-1];if(m&&m.n===strokes.length){mvs.pop();shift(m.list,-m.dx,-m.dy);redo.push(m);dirty=true;sched();save();return}if(!strokes.length){if(!wiped)return;strokes=wiped;wiped=null;fit();return}redo.push(strokes.pop());dirty=true;sched();save()};
-$('redo').onclick=()=>{commitText();if(!redo.length)return;const r=redo.pop();if(r.mv){shift(r.list,r.dx,r.dy);r.n=strokes.length;mvs.push(r)}else strokes.push(r);dirty=true;sched();save()};
+$('undo').onclick=()=>{commitText();const m=mvs[mvs.length-1];if(m&&m.n===strokes.length){mvs.pop();if(m.er)strokes=m.before;else shift(m.list,-m.dx,-m.dy);redo.push(m);dirty=true;sched();save();return}if(!strokes.length){if(!wiped)return;strokes=wiped;wiped=null;fit();return}redo.push(strokes.pop());dirty=true;sched();save()};
+$('redo').onclick=()=>{commitText();if(!redo.length)return;const r=redo.pop();if(r.er){strokes=r.after;r.n=strokes.length;mvs.push(r)}else if(r.mv){shift(r.list,r.dx,r.dy);r.n=strokes.length;mvs.push(r)}else strokes.push(r);dirty=true;sched();save()};
 $('gridBtn').onclick=()=>{grid=!grid;dirty=true;sched();save()};
 $('zoom').onclick=fit;
 let armed=0;
@@ -541,7 +666,7 @@ $('clear').onclick=()=>{
 };
 function ui(){
   $('zoom').textContent='×'+(v.z<10?v.z.toFixed(1):Math.round(v.z))+' · fit';
-  $('undo').disabled=!strokes.length&&!wiped;
+  $('undo').disabled=!strokes.length&&!wiped&&!mvs.length;
   $('redo').disabled=!redo.length;
   $('gridBtn').classList.toggle('on',grid);
   $('hint').hidden=strokes.length>0||!!cur||!!ed;
@@ -603,7 +728,7 @@ function svg(bb){
     if(s.t==='r'){o+=`<rect x="${f(Math.min(p[0],p[2]))}" y="${f(Math.min(p[1],p[3]))}" width="${f(Math.abs(p[2]-p[0]))}" height="${f(Math.abs(p[3]-p[1]))}" fill="none" stroke="${col}" stroke-width="${f(s.w)}"/>`;continue}
     if(n<4){o+=`<circle cx="${p[0]}" cy="${p[1]}" r="${f(s.w/2)}" fill="${col}"/>`;continue}
     let d=`M${p[0]} ${p[1]}`;
-    for(let i=2;i<n-2;i+=2)d+=`Q${p[i]} ${p[i+1]} ${f((p[i]+p[i+2])/2)} ${f((p[i+1]+p[i+3])/2)}`;
+    for(let i=2;i<n-2;i+=2)d+=s.sg?`L${p[i]} ${p[i+1]}`:`Q${p[i]} ${p[i+1]} ${f((p[i]+p[i+2])/2)} ${f((p[i+1]+p[i+3])/2)}`;
     d+=`L${p[n-2]} ${p[n-1]}`;
     o+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="${f(s.w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
@@ -621,6 +746,7 @@ function clean(s){
     o.t='x';o.x=s.x.slice(0,5000);o.f=s.f;o.d=s.d==='rtl'?'rtl':'ltr';
   }else if(s.t)return null;
   if(s.e)o.e=1;
+  if(s.sg)o.sg=1;
   return o;
 }
 function parseSVG(txt){
@@ -672,6 +798,7 @@ function parseSVG(txt){
       }
       const c=safe(g('stroke')||'#fff'),o={c,w:+g('stroke-width'),p};
       if(c.toLowerCase()==='#000000')o.e=1;
+      if(!tk.includes('Q')&&p.length>4)o.sg=1;
       push(o);
     }else if(tag==='circle'){
       const cx=+g('cx'),cy=+g('cy'),r=+g('r');
@@ -688,6 +815,7 @@ function parseSVG(txt){
 let pend=null;
 function applyImport(list,mode){
   commitText();
+  list=bakeErasers(list);
   if(mode==='add')strokes=strokes.concat(list);
   else{if(strokes.length)wiped=strokes;strokes=list;mvs=[]}
   redo=[];dirty=true;fit();
@@ -748,6 +876,7 @@ function save(){
 }
 mark();dot();
 if(!strokes.length&&v.x===0&&v.y===0)v={x:0,y:0,z:1};
+{const bk=bakeErasers(strokes);if(bk!==strokes){strokes=bk;dirty=true;save()}}
 const refont=()=>{MET=null;dirty=true;sched()};
 if(document.fonts&&document.fonts.load){
   Promise.all([document.fonts.load('700 40px "Noto Sans"','Ag'),document.fonts.load('700 40px "Noto Sans Arabic"','\u0639\u0631\u0628\u064A')]).then(refont,refont);
