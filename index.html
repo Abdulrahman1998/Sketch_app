@@ -34,7 +34,9 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 #ta{position:absolute;z-index:6;margin:0;padding:0;border:0;background:transparent;resize:none;overflow:hidden;white-space:pre;outline:1px dashed rgba(255,255,255,.4);outline-offset:4px;font-family:"Noto Sans","Noto Sans Arabic",sans-serif;font-weight:700;caret-color:#fff;user-select:text;-webkit-user-select:text;touch-action:manipulation}
 #tbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:7}
 #tbar button{background:#fff;color:#000;border:0;border-radius:16px;padding:7px 22px;font:inherit;font-weight:600;touch-action:manipulation}
-#save[hidden],#menu[hidden],#toast[hidden],#tmenu[hidden],#ta[hidden],#tbar[hidden]{display:none}
+#th{position:absolute;z-index:7;width:36px;height:36px;border-radius:50%;border:0;background:#fff;color:#000;display:grid;place-items:center;padding:0;touch-action:none;box-shadow:0 1px 6px rgba(0,0,0,.6)}
+#th svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#save[hidden],#menu[hidden],#toast[hidden],#tmenu[hidden],#ta[hidden],#tbar[hidden],#th[hidden]{display:none}
 #hint{position:absolute;inset:0;display:grid;place-items:center;color:#4a4a4a;text-align:center;padding:0 40px;pointer-events:none}
 #hint[hidden]{display:none}
 #bar{background:var(--bar);border-top:1px solid var(--line)}
@@ -70,6 +72,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   <div id="tmenu" hidden></div>
   <textarea id="ta" hidden wrap="off" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="Type text"></textarea>
   <div id="tbar" hidden><button id="tdone">Done</button></div>
+  <button id="th" hidden aria-label="Drag to move the text"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
 </div>
 <div id="bar">
   <div class="row" id="colors"></div>
@@ -305,7 +308,10 @@ function placeTA(){
   const sx=ed.ax*v.z+v.x,sy=ed.ay*v.z+v.y;
   ta.dir=L.d;ta.style.fontSize=px+'px';ta.style.lineHeight=(px*LH)+'px';
   ta.style.width=w+'px';ta.style.height=h+'px';ta.style.color=ed.c;
-  ta.style.left=(L.d==='rtl'?sx-w:sx)+'px';ta.style.top=sy+'px';
+  const bl=L.d==='rtl'?sx-w:sx,th=$('th');
+  ta.style.left=bl+'px';ta.style.top=sy+'px';
+  const hx=L.d==='rtl'?bl+w-14:bl-22,hy=sy-22;
+  th.style.left=Math.min(Math.max(hx,2),W-38)+'px';th.style.top=Math.min(Math.max(hy,2),H-38)+'px';
 }
 function keepVisible(){
   if(!ed)return;
@@ -318,14 +324,14 @@ function openText(p){
   commitText();
   const [x,y]=toW(p),f=size/v.z;
   ed={ax:x,ay:y-f*LH/2,f,c:color};
-  ta.value='';ta.hidden=false;$('tbar').hidden=false;
+  ta.value='';ta.hidden=false;$('tbar').hidden=false;$('th').hidden=false;
   placeTA();ta.focus();
   setTimeout(keepVisible,350);
 }
 function commitText(){
   if(!ed)return;
   const t=ta.value.replace(/\s+$/,''),e=ed;
-  ed=null;ta.hidden=true;$('tbar').hidden=true;ta.blur();
+  ed=null;ta.hidden=true;$('tbar').hidden=true;$('th').hidden=true;ta.blur();
   if(!t.trim())return;
   const L=layout(t),k=e.f/REF,Wd=L.W*k,Ht=L.H*k,r=n=>+n.toFixed(4);
   const p=L.d==='rtl'?[e.ax-Wd,e.ay,e.ax,e.ay+Ht]:[e.ax,e.ay,e.ax+Wd,e.ay+Ht];
@@ -334,6 +340,19 @@ function commitText(){
   setT(bx);path(bx,st);
   sched();save();
 }
+/* drag handle: moves the text box while editing */
+let dg=null;const th=$('th');
+th.addEventListener('pointerdown',e=>{
+  if(!ed)return;
+  e.preventDefault();e.stopPropagation();th.setPointerCapture(e.pointerId);
+  dg={x:e.clientX,y:e.clientY,ax:ed.ax,ay:ed.ay};
+});
+th.addEventListener('pointermove',e=>{
+  if(!dg||!ed)return;
+  ed.ax=dg.ax+(e.clientX-dg.x)/v.z;ed.ay=dg.ay+(e.clientY-dg.y)/v.z;placeTA();
+});
+th.addEventListener('pointerup',()=>{dg=null});
+th.addEventListener('pointercancel',()=>{dg=null});
 ta.addEventListener('input',()=>{placeTA();keepVisible()});
 $('tdone').onclick=commitText;
 cv.addEventListener('click',e=>{if(tool==='text'&&tapOK){tapOK=false;openText(pos(e))}});
@@ -411,7 +430,7 @@ function ui(){
   $('undo').disabled=!strokes.length&&!wiped;
   $('redo').disabled=!redo.length;
   $('gridBtn').classList.toggle('on',grid);
-  $('hint').hidden=strokes.length>0||!!cur;
+  $('hint').hidden=strokes.length>0||!!cur||!!ed;
   if(ed)placeTA();
 }
 
