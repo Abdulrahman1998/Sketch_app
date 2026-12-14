@@ -36,7 +36,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 #tbar button{background:#fff;color:#000;border:0;border-radius:16px;padding:7px 22px;font:inherit;font-weight:600;touch-action:manipulation}
 #th{position:absolute;z-index:7;width:36px;height:36px;border-radius:50%;border:0;background:#fff;color:#000;display:grid;place-items:center;padding:0;touch-action:none;box-shadow:0 1px 6px rgba(0,0,0,.6)}
 #th svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#save[hidden],#menu[hidden],#toast[hidden],#tmenu[hidden],#ta[hidden],#tbar[hidden],#th[hidden]{display:none}
+#imp{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:9;width:min(86%,320px);background:#161616;border:1px solid #333;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;text-align:center}
+#imp button{background:#2a2a2a;color:var(--fg);border:0;border-radius:12px;padding:12px;font:inherit;touch-action:manipulation}
+#imp button[data-m=replace]{background:#5a1d1d;color:#ffb3b3}
+#save[hidden],#menu[hidden],#toast[hidden],#tmenu[hidden],#ta[hidden],#tbar[hidden],#th[hidden],#imp[hidden]{display:none}
 #hint{position:absolute;inset:0;display:grid;place-items:center;color:#4a4a4a;text-align:center;padding:0 40px;pointer-events:none}
 #hint[hidden]{display:none}
 #bar{background:var(--bar);border-top:1px solid var(--line)}
@@ -67,9 +70,17 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <button data-k="png">Whole drawing (max-quality PNG)</button>
     <button data-k="view">Current view (PNG)</button>
     <button data-k="svg">Vector SVG (infinite zoom)</button>
+    <button data-k="import">Open SVG (continue editing)</button>
   </div>
   <div id="toast" hidden></div>
   <div id="tmenu" hidden></div>
+  <input id="file" type="file" accept=".svg,image/svg+xml" hidden>
+  <div id="imp" hidden>
+    <div>Your canvas already has a drawing.</div>
+    <button data-m="replace">Replace it</button>
+    <button data-m="add">Add to it</button>
+    <button data-m="cancel">Cancel</button>
+  </div>
   <textarea id="ta" hidden wrap="off" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="Type text"></textarea>
   <div id="tbar" hidden><button id="tdone">Done</button></div>
   <button id="th" hidden aria-label="Drag to move the text"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
@@ -468,6 +479,7 @@ function png(bb,s){
   for(const k of strokes)path(c,{...k,c:safe(k.c),w:Math.max(k.w,1.2/s)});
   return new Promise(r=>o.toBlob(r,'image/png'));
 }
+const escX=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 function svgText(s,col){
   const L=layout(s.x),k=s.f/REF,f=n=>+n.toFixed(3),ax=s.d==='rtl'?s.p[2]:s.p[0],ay=s.p[1];
   const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -493,8 +505,108 @@ function svg(bb){
     o+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="${f(s.w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
   const k=4000/Math.max(bb.w,bb.h),vb=`${f(bb.x)} ${f(bb.y)} ${f(bb.w)} ${f(bb.h)}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(bb.w*k)}" height="${Math.round(bb.h*k)}"><rect x="${f(bb.x)}" y="${f(bb.y)}" width="${f(bb.w)}" height="${f(bb.h)}" fill="#000"/>${o}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(bb.w*k)}" height="${Math.round(bb.h*k)}"><rect x="${f(bb.x)}" y="${f(bb.y)}" width="${f(bb.w)}" height="${f(bb.h)}" fill="#000"/>${o}<metadata id="sketch-data">${escX(JSON.stringify({v:1,strokes}))}</metadata></svg>`;
 }
+/* ---------- import (open an SVG saved by this app) ---------- */
+const isNum=n=>typeof n==='number'&&isFinite(n);
+function clean(s){
+  if(!s||!Array.isArray(s.p)||s.p.length<2||s.p.length%2||s.p.length>4e6||!s.p.every(isNum))return null;
+  const o={c:safe(s.c),w:isNum(s.w)&&s.w>0?s.w:1e-6,p:s.p.slice()};
+  if(s.t==='c'||s.t==='r'){if(s.p.length!==4)return null;o.t=s.t}
+  else if(s.t==='x'){
+    if(s.p.length!==4||typeof s.x!=='string'||!isNum(s.f)||s.f<=0)return null;
+    o.t='x';o.x=s.x.slice(0,5000);o.f=s.f;o.d=s.d==='rtl'?'rtl':'ltr';
+  }else if(s.t)return null;
+  if(s.e)o.e=1;
+  return o;
+}
+function parseSVG(txt){
+  const doc=new DOMParser().parseFromString(txt,'image/svg+xml'),root=doc.documentElement;
+  if(!root||root.localName!=='svg'||doc.getElementsByTagName('parsererror').length)throw new Error('bad svg');
+  for(const m of doc.getElementsByTagName('metadata')){
+    if(m.getAttribute('id')==='sketch-data'){
+      const j=JSON.parse(m.textContent);
+      if(j&&Array.isArray(j.strokes)){const out=j.strokes.map(clean).filter(Boolean);if(out.length)return out}
+    }
+  }
+  /* older exports have no saved data: rebuild the strokes from the drawn shapes */
+  const out=[],r4=n=>+n.toFixed(4);
+  let blk=null;
+  const push=o=>{const c=clean(o);if(c)out.push(c)};
+  const flush=()=>{
+    if(!blk)return;
+    const M=met(),k=blk.f/REF,t=blk.lines.join('\n'),L=layout(t);
+    const ax=blk.x,ay=blk.y0-M.off*k,Wd=L.W*k,Ht=L.H*k;
+    const p=blk.d==='rtl'?[ax-Wd,ay,ax,ay+Ht]:[ax,ay,ax+Wd,ay+Ht];
+    push({t:'x',c:blk.c,w:blk.f*0.2,x:t,f:blk.f,d:blk.d,p:p.map(r4)});
+    blk=null;
+  };
+  for(const el of root.children){
+    const tag=el.localName,g=n=>el.getAttribute(n),has=n=>g(n)&&g(n)!=='none';
+    if(tag==='text'){
+      const x=+g('x'),y=+g('y'),f=+g('font-size'),c=safe(g('fill')||'#fff'),d=g('direction')==='rtl'?'rtl':'ltr';
+      if(!isNum(x)||!isNum(y)||!(f>0))continue;
+      if(blk&&blk.x===x&&blk.f===f&&blk.c===c&&blk.d===d){
+        const q=(y-blk.y)/(LH*f);
+        if(q>0.95&&Math.abs(q-Math.round(q))<0.03){
+          for(let i=1;i<Math.round(q);i++)blk.lines.push('');
+          blk.lines.push(el.textContent);blk.y=y;continue;
+        }
+      }
+      flush();
+      blk={x,y,y0:y,f,c,d,lines:[el.textContent]};
+      continue;
+    }
+    flush();
+    if(tag==='path'){
+      const tk=(g('d')||'').match(/[MQL]|-?\d*\.?\d+(?:[eE][-+]?\d+)?/g)||[],p=[];
+      let cmd='',i=0;
+      while(i<tk.length){
+        if(/^[MQL]$/.test(tk[i])){cmd=tk[i];i++;continue}
+        if(cmd==='Q'){p.push(+tk[i],+tk[i+1]);i+=4}
+        else if(cmd==='M'||cmd==='L'){p.push(+tk[i],+tk[i+1]);i+=2}
+        else i++;
+      }
+      const c=safe(g('stroke')||'#fff'),o={c,w:+g('stroke-width'),p};
+      if(c.toLowerCase()==='#000000')o.e=1;
+      push(o);
+    }else if(tag==='circle'){
+      const cx=+g('cx'),cy=+g('cy'),r=+g('r');
+      if(has('stroke'))push({t:'c',c:safe(g('stroke')),w:+g('stroke-width'),p:[cx-r,cy-r,cx+r,cy+r]});
+      else push({c:safe(g('fill')||'#fff'),w:2*r,p:[cx,cy]});
+    }else if(tag==='rect'&&has('stroke')){
+      const x=+g('x'),y=+g('y');
+      push({t:'r',c:safe(g('stroke')),w:+g('stroke-width'),p:[x,y,x+ +g('width'),y+ +g('height')]});
+    }
+  }
+  flush();
+  return out;
+}
+let pend=null;
+function applyImport(list,mode){
+  commitText();
+  if(mode==='add')strokes=strokes.concat(list);
+  else{if(strokes.length)wiped=strokes;strokes=list}
+  redo=[];dirty=true;fit();
+  toast('Opened '+list.length+' strokes');
+}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';
+  if(!f)return;
+  try{
+    if(f.size>60e6)throw new Error('big');
+    const list=parseSVG(await f.text());
+    if(!list.length)throw new Error('empty');
+    if(strokes.length){pend=list;$('imp').hidden=false}else applyImport(list,'replace');
+  }catch(err){toast("Couldn't open this SVG file")}
+};
+$('imp').onclick=e=>{
+  const m=e.target.dataset&&e.target.dataset.m;
+  if(!m)return;
+  $('imp').hidden=true;
+  if(m!=='cancel'&&pend)applyImport(pend,m);
+  pend=null;
+};
 async function doSave(kind){
   $('menu').hidden=true;
   if(!strokes.length)return toast('Nothing to save yet');
@@ -522,7 +634,7 @@ async function doSave(kind){
   }
 }
 $('save').onclick=()=>{commitText();$('tmenu').hidden=true;$('menu').hidden=!$('menu').hidden};
-$('menu').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k)doSave(k)};
+$('menu').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k==='import'){$('menu').hidden=true;commitText();$('file').click();return}if(k)doSave(k)};
 cv.addEventListener('pointerdown',()=>{$('menu').hidden=true;$('tmenu').hidden=true});
 
 /* ---------- autosave ---------- */
