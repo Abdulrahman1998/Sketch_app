@@ -58,6 +58,22 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .btn:disabled{opacity:.28}
 .btn.on{background:var(--on)}
 .btn.arm{background:#5a1d1d;color:#ff8a8a}
+#tmenu{max-height:calc(100% - 16px);overflow-y:auto}
+@media (max-height:720px){
+  #colors{padding:6px 12px 4px;gap:8px}
+  .sw{width:26px;height:26px}
+  #tools{padding:0 6px 4px}
+  .btn{width:36px;height:36px;border-radius:10px}
+  .btn svg{width:20px;height:20px}
+  #dotw{height:36px}
+  #size{height:34px}
+  #tmenu button{padding:7px 10px;gap:10px}
+  #tmenu button svg{width:20px;height:20px}
+}
+@media (max-height:600px){
+  #tmenu{display:grid;grid-template-columns:1fr 1fr;min-width:0;width:calc(100% - 16px)}
+  #tmenu[hidden]{display:none}
+}
 </style>
 </head>
 <body>
