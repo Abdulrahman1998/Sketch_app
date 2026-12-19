@@ -92,11 +92,13 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <button data-k="png">Whole drawing (max-quality PNG)</button>
     <button data-k="view">Current view (PNG)</button>
     <button data-k="svg">Vector SVG (infinite zoom)</button>
+    <button data-k="pic">Add picture from device</button>
     <button data-k="import">Open SVG (continue editing)</button>
   </div>
   <div id="toast" hidden></div>
   <div id="tmenu" hidden></div>
   <input id="file" type="file" accept=".svg,image/svg+xml" hidden>
+  <input id="pic" type="file" accept="image/*" hidden>
   <div id="imp" hidden>
     <div>Your canvas already has a drawing.</div>
     <button data-m="replace">Replace it</button>
@@ -169,7 +171,7 @@ function segHit(x0,y0,x1,y1,r){
 }
 function hits(s,r){
   const p=s.p,h=s.w/2,e=[r[0]-h,r[1]-h,r[2]+h,r[3]+h];
-  if(s.t==='x')return true;
+  if(s.t==='x'||s.t==='i')return true;
   if(s.t==='c'){
     const cx=(p[0]+p[2])/2,cy=(p[1]+p[3])/2,R=Math.abs(p[2]-p[0])/2;
     const d1=Math.hypot(Math.max(e[0]-cx,0,cx-e[2]),Math.max(e[1]-cy,0,cy-e[3]));
@@ -262,7 +264,7 @@ function finishMarquee(cancel){
   const q=mq;mq=null;
   if(cancel||!q){sched();return}
   const r=[Math.min(q.x0,q.x1),Math.min(q.y0,q.y1),Math.max(q.x0,q.x1),Math.max(q.y0,q.y1)];
-  if((r[2]-r[0])*v.z<6&&(r[3]-r[1])*v.z<6){sched();return}
+  if((r[2]-r[0])*v.z<6&&(r[3]-r[1])*v.z<6){tapPick(q.x0,q.y0);sched();return}
   const list=pick(r);
   if(!list.length){toast('Nothing in that box');sched();return}
   let a=1/0,b=1/0,c=-1/0,d=-1/0;
@@ -346,6 +348,7 @@ function eraseCut(list,E,legacy){
   for(const s of list){
     const b=sb(s);
     if(b[2]<eb[0]||b[0]>eb[2]||b[3]<eb[1]||b[1]>eb[3]){out.push(s);continue}
+    if(s.t==='i'){out.push(s);continue}
     if(s.t==='x'){
       const ex=[s.p[0]-er,s.p[1]-er,s.p[2]+er,s.p[3]+er];
       let hit=false;
@@ -422,6 +425,104 @@ function doErase(E){
   redo=[];dirty=true;save();
 }
 
+/* ---------- pictures ---------- */
+const IMG=new Map(),LOADS=new Set();
+let PIMG={};
+const idb={
+  db:null,
+  open(){
+    return this.db||(this.db=new Promise((res,rej)=>{
+      const r=indexedDB.open('sketch-pics',1);
+      r.onupgradeneeded=()=>r.result.createObjectStore('i');
+      r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);
+    }));
+  },
+  async put(k,v){
+    const d=await this.open();
+    return new Promise((res,rej)=>{const t=d.transaction('i','readwrite');t.objectStore('i').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)});
+  },
+  async get(k){
+    const d=await this.open();
+    return new Promise((res,rej)=>{const r=d.transaction('i').objectStore('i').get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+  }
+};
+function regImg(id,url,persist){
+  const p=new Promise(res=>{
+    const im=new Image();
+    im.onload=()=>{IMG.set(id,{img:im,url});dirty=true;sched();res()};
+    im.onerror=()=>res();
+    im.src=url;
+  });
+  LOADS.add(p);p.then(()=>LOADS.delete(p));
+  if(persist)idb.put(id,url).catch(()=>toast("This browser can't keep pictures after closing"));
+  return p;
+}
+function imgsReady(){return Promise.all([...LOADS])}
+function drawImg(c,s){
+  const im=IMG.get(s.id),x=Math.min(s.p[0],s.p[2]),y=Math.min(s.p[1],s.p[3]),w=Math.abs(s.p[2]-s.p[0]),h=Math.abs(s.p[3]-s.p[1]);
+  if(im){c.imageSmoothingQuality='high';c.drawImage(im.img,x,y,w,h)}
+  else{c.fillStyle='#1a1a1a';c.fillRect(x,y,w,h)}
+}
+function shrink(file){
+  return new Promise((res,rej)=>{
+    const u=URL.createObjectURL(file),im=new Image();
+    im.onload=()=>{
+      const jpeg=/jpe?g/i.test(file.type),mx2=jpeg?1600:1400,k=Math.min(1,mx2/Math.max(im.naturalWidth,im.naturalHeight));
+      const w=Math.max(1,Math.round(im.naturalWidth*k)),h=Math.max(1,Math.round(im.naturalHeight*k));
+      const c=document.createElement('canvas');c.width=w;c.height=h;
+      const x=c.getContext('2d');
+      if(jpeg){x.fillStyle='#000';x.fillRect(0,0,w,h)}
+      x.imageSmoothingQuality='high';x.drawImage(im,0,0,w,h);
+      let url=c.toDataURL(jpeg?'image/jpeg':'image/png',0.86);
+      if(!jpeg&&url.length>2.2e6){
+        const c2=document.createElement('canvas');c2.width=w;c2.height=h;
+        const x2=c2.getContext('2d');x2.fillStyle='#000';x2.fillRect(0,0,w,h);x2.drawImage(c,0,0);
+        url=c2.toDataURL('image/jpeg',0.86);
+      }
+      URL.revokeObjectURL(u);res({url,w,h});
+    };
+    im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('bad image'))};
+    im.src=u;
+  });
+}
+function selectList(list){
+  let a=1/0,b=1/0,c=-1/0,d=-1/0;
+  for(const s of list){const t=sb(s);a=Math.min(a,t[0]);b=Math.min(b,t[1]);c=Math.max(c,t[2]);d=Math.max(d,t[3])}
+  sel={list,b:[a,b,c,d],k:1,tx:0,ty:0};selSet=new Set(list);
+  dirty=true;sched();
+}
+function tapPick(x,y){
+  for(let i=strokes.length-1;i>=0;i--){
+    const s=strokes[i];
+    if(s.t!=='i')continue;
+    if(x>=Math.min(s.p[0],s.p[2])&&x<=Math.max(s.p[0],s.p[2])&&y>=Math.min(s.p[1],s.p[3])&&y<=Math.max(s.p[1],s.p[3])){
+      selectList([s]);toast('Picture selected');return;
+    }
+  }
+}
+async function addPicture(file){
+  let r;
+  try{r=await shrink(file)}catch(e){toast("Couldn't open this picture");return}
+  const id='im_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+  regImg(id,r.url,true);
+  /* size: relative to what is already on the canvas, placed in the middle of the screen */
+  const vw=W/v.z,vh=H/v.z,vx=-v.x/v.z,vy=-v.y/v.z,vmin=Math.min(vw,vh);
+  let bw,bh;
+  if(strokes.length){
+    let a=1/0,b=1/0,c=-1/0,d=-1/0;
+    for(const s of strokes){const t=sb(s);a=Math.min(a,t[0]);b=Math.min(b,t[1]);c=Math.max(c,t[2]);d=Math.max(d,t[3])}
+    bw=bh=Math.min(Math.max(0.4*Math.max(c-a,d-b),0.2*vmin),0.7*vmin);
+  }else{bw=0.8*vw;bh=0.6*vh}
+  const k=Math.min(bw/r.w,bh/r.h),pw=r.w*k,ph=r.h*k,cx=vx+vw/2,cy=vy+vh/2;
+  const st={t:'i',c:'#ffffff',w:1e-6,id,p:[cx-pw/2,cy-ph/2,cx+pw/2,cy+ph/2].map(rd4)};
+  commitText();setTool('select');
+  const before=strokes,after=[st].concat(before);
+  strokes=after;mvs.push({er:1,before,after,n:after.length});redo=[];
+  selectList([st]);save();
+  toast('Picture added. Move it or resize it.');
+}
+$('pic').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)addPicture(f)};
+
 /* ---------- text ---------- */
 const REF=100,LH=1.6,FONT='700 100px "Noto Sans","Noto Sans Arabic",sans-serif';
 const mx=document.createElement('canvas').getContext('2d');
@@ -456,6 +557,7 @@ function drawText(c,s){
 function path(c,s){
   const p=s.p,n=p.length;
   c.beginPath();
+  if(s.t==='i'){drawImg(c,s);return}
   if(s.t==='x'){drawText(c,s);return}
   if(s.t){
     c.strokeStyle=s.c;c.lineWidth=s.w;c.lineJoin=s.t==='r'?'miter':'round';
@@ -830,6 +932,11 @@ function svg(bb){
   let o='';
   for(const s of strokes){
     const p=s.p,n=p.length,col=safe(s.c);
+    if(s.t==='i'){
+      const im=IMG.get(s.id);
+      if(im)o+=`<image data-img="${s.id}" x="${f(Math.min(p[0],p[2]))}" y="${f(Math.min(p[1],p[3]))}" width="${f(Math.abs(p[2]-p[0]))}" height="${f(Math.abs(p[3]-p[1]))}" preserveAspectRatio="none" href="${im.url}"/>`;
+      continue;
+    }
     if(s.t==='x'){o+=svgText(s,col);continue}
     if(s.t==='c'){o+=`<circle cx="${f((p[0]+p[2])/2)}" cy="${f((p[1]+p[3])/2)}" r="${f(Math.abs(p[2]-p[0])/2)}" fill="none" stroke="${col}" stroke-width="${f(s.w)}"/>`;continue}
     if(s.t==='r'){o+=`<rect x="${f(Math.min(p[0],p[2]))}" y="${f(Math.min(p[1],p[3]))}" width="${f(Math.abs(p[2]-p[0]))}" height="${f(Math.abs(p[3]-p[1]))}" fill="none" stroke="${col}" stroke-width="${f(s.w)}"/>`;continue}
@@ -851,18 +958,30 @@ function clean(s){
   else if(s.t==='x'){
     if(s.p.length!==4||typeof s.x!=='string'||!isNum(s.f)||s.f<=0)return null;
     o.t='x';o.x=s.x.slice(0,5000);o.f=s.f;o.d=s.d==='rtl'?'rtl':'ltr';
+  }else if(s.t==='i'){
+    if(s.p.length!==4||typeof s.id!=='string'||!/^[\w-]{1,64}$/.test(s.id))return null;
+    o.t='i';o.id=s.id;
   }else if(s.t)return null;
   if(s.e)o.e=1;
   if(s.sg)o.sg=1;
   return o;
 }
 function parseSVG(txt){
+  PIMG={};
   const doc=new DOMParser().parseFromString(txt,'image/svg+xml'),root=doc.documentElement;
   if(!root||root.localName!=='svg'||doc.getElementsByTagName('parsererror').length)throw new Error('bad svg');
   for(const m of doc.getElementsByTagName('metadata')){
     if(m.getAttribute('id')==='sketch-data'){
       const j=JSON.parse(m.textContent);
-      if(j&&Array.isArray(j.strokes)){const out=j.strokes.map(clean).filter(Boolean);if(out.length)return out}
+      if(j&&Array.isArray(j.strokes)){
+        const imgs={};
+        for(const im of doc.getElementsByTagName('image')){
+          const id=im.getAttribute('data-img'),u=im.getAttribute('href')||im.getAttributeNS('http://www.w3.org/1999/xlink','href');
+          if(id&&u&&/^data:image\/(png|jpeg|webp|gif);base64,/.test(u))imgs[id]=u;
+        }
+        const out=j.strokes.map(clean).filter(x=>x&&(x.t!=='i'||imgs[x.id]));
+        if(out.length){PIMG=imgs;return out}
+      }
     }
   }
   /* older exports have no saved data: rebuild the strokes from the drawn shapes */
@@ -894,7 +1013,13 @@ function parseSVG(txt){
       continue;
     }
     flush();
-    if(tag==='path'){
+    if(tag==='image'){
+      const u=g('href')||el.getAttributeNS('http://www.w3.org/1999/xlink','href'),x=+g('x'),y=+g('y');
+      if(u&&/^data:image\/(png|jpeg|webp|gif);base64,/.test(u)&&isNum(x)&&isNum(y)){
+        const id=g('data-img')||('im_'+Math.random().toString(36).slice(2,10));
+        PIMG[id]=u;push({t:'i',c:'#ffffff',w:1e-6,id,p:[x,y,x+ +g('width'),y+ +g('height')]});
+      }
+    }else if(tag==='path'){
       const tk=(g('d')||'').match(/[MQL]|-?\d*\.?\d+(?:[eE][-+]?\d+)?/g)||[],p=[];
       let cmd='',i=0;
       while(i<tk.length){
@@ -923,6 +1048,8 @@ let pend=null;
 function applyImport(list,mode){
   commitText();
   list=bakeErasers(list);
+  for(const id in PIMG)regImg(id,PIMG[id],true);
+  PIMG={};
   if(mode==='add')strokes=strokes.concat(list);
   else{if(strokes.length)wiped=strokes;strokes=list;mvs=[]}
   redo=[];dirty=true;fit();
@@ -950,6 +1077,7 @@ async function doSave(kind){
   if(!strokes.length)return toast('Nothing to save yet');
   if(!dl)return toast('Saving is not available here');
   try{
+    await imgsReady();
     let name,data;
     if(kind==='svg'){name='sketch.svg';data=svg(bounds())}
     else if(kind==='view'){name='sketch-view.png';data=await png({x:-v.x/v.z,y:-v.y/v.z,w:W/v.z,h:H/v.z},dpr*v.z)}
@@ -972,7 +1100,7 @@ async function doSave(kind){
   }
 }
 $('save').onclick=()=>{commitText();$('tmenu').hidden=true;$('menu').hidden=!$('menu').hidden};
-$('menu').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k==='import'){$('menu').hidden=true;commitText();$('file').click();return}if(k)doSave(k)};
+$('menu').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k==='pic'){$('menu').hidden=true;commitText();$('pic').click();return}if(k==='import'){$('menu').hidden=true;commitText();$('file').click();return}if(k)doSave(k)};
 cv.addEventListener('pointerdown',()=>{$('menu').hidden=true;$('tmenu').hidden=true});
 
 /* ---------- autosave ---------- */
@@ -984,6 +1112,7 @@ function save(){
 mark();dot();
 if(!strokes.length&&v.x===0&&v.y===0)v={x:0,y:0,z:1};
 {const bk=bakeErasers(strokes);if(bk!==strokes){strokes=bk;dirty=true;save()}}
+{const ids=[...new Set(strokes.filter(x=>x.t==='i').map(x=>x.id))];ids.forEach(id=>idb.get(id).then(u=>{if(u)regImg(id,u,false)}).catch(()=>{}))}
 const refont=()=>{MET=null;dirty=true;sched()};
 if(document.fonts&&document.fonts.load){
   Promise.all([document.fonts.load('700 40px "Noto Sans"','Ag'),document.fonts.load('700 40px "Noto Sans Arabic"','\u0639\u0631\u0628\u064A')]).then(refont,refont);
