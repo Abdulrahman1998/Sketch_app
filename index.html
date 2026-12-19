@@ -58,6 +58,12 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .btn:disabled{opacity:.28}
 .btn.on{background:var(--on)}
 .btn.arm{background:#5a1d1d;color:#ff8a8a}
+#selbar{position:absolute;top:52px;right:8px;z-index:8;display:flex;flex-direction:column;gap:10px}
+#selbar button{width:46px;height:46px;border-radius:50%;border:1px solid #333;background:#1c1c1c;color:#fff;display:grid;place-items:center;padding:0;touch-action:manipulation;box-shadow:0 1px 6px rgba(0,0,0,.6)}
+#selbar button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#sdel{color:#ff8a8a}
+#selbar[hidden]{display:none}
+@media (max-height:720px){#selbar button{width:40px;height:40px}#selbar{gap:8px}}
 #tmenu{max-height:calc(100% - 16px);overflow-y:auto}
 @media (max-height:720px){
   #colors{padding:6px 12px 4px;gap:8px}
@@ -99,6 +105,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   </div>
   <textarea id="ta" hidden wrap="off" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="Type text"></textarea>
   <div id="tbar" hidden><button id="tdone">Done</button></div>
+  <div id="selbar" hidden>
+    <button id="sdel" aria-label="Delete selected"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+    <button id="scopy" aria-label="Copy selected"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg></button>
+  </div>
   <button id="th" hidden aria-label="Drag to move the text"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
 </div>
 <div id="bar">
@@ -200,7 +210,7 @@ function handleAt(q){
   let best=null,bd=26;
   for(let i=0;i<2;i++)for(let j=0;j<2;j++){
     const d=Math.hypot(q.x-xs[i],q.y-ys[j]);
-    if(d<bd){bd=d;best={cx:i,cy:j}}
+    if(d<bd){bd=d;best={cx:i,cy:j,move:i===0&&j===0}}
   }
   return best;
 }
@@ -219,6 +229,35 @@ function commitSel(){
   }
   dirty=true;sched();
 }
+function delSel(){
+  if(!sel)return;
+  const list=sel.list;
+  commitSel();
+  const set=new Set(list),before=strokes,after=before.filter(s=>!set.has(s));
+  strokes=after;
+  mvs.push({er:1,before,after,n:after.length});
+  redo=[];dirty=true;save();sched();
+}
+function dupSel(){
+  if(!sel)return;
+  const list=sel.list;
+  commitSel();
+  const off=28/v.z;
+  const copies=list.map(s=>{
+    const c=Object.assign({},s,{p:s.p.slice()});
+    for(let i=0;i<c.p.length;i+=2){c.p[i]=rd4(c.p[i]+off);c.p[i+1]=rd4(c.p[i+1]+off)}
+    return c;
+  });
+  const before=strokes,after=before.concat(copies);
+  strokes=after;
+  mvs.push({er:1,before,after,n:after.length});
+  redo=[];
+  let a=1/0,b=1/0,c2=-1/0,d=-1/0;
+  for(const s of copies){const t=sb(s);a=Math.min(a,t[0]);b=Math.min(b,t[1]);c2=Math.max(c2,t[2]);d=Math.max(d,t[3])}
+  sel={list:copies,b:[a,b,c2,d],k:1,tx:0,ty:0};selSet=new Set(copies);
+  dirty=true;save();sched();
+  toast('Copy added. Move or resize it.');
+}
 function finishMarquee(cancel){
   const q=mq;mq=null;
   if(cancel||!q){sched();return}
@@ -230,7 +269,7 @@ function finishMarquee(cancel){
   for(const s of list){const t=sb(s);a=Math.min(a,t[0]);b=Math.min(b,t[1]);c=Math.max(c,t[2]);d=Math.max(d,t[3])}
   sel={list,b:[a,b,c,d],k:1,tx:0,ty:0};selSet=new Set(list);
   dirty=true;sched();
-  toast('Drag inside to move, drag a corner to resize');
+  toast('Move with the white corner, resize with the blue ones');
 }
 function overlay(){
   if(!mq&&!sel)return;
@@ -242,9 +281,20 @@ function overlay(){
     const b=tb(),r=R(b[0],b[1],b[2],b[3],6);
     ctx.strokeRect(...r);
     ctx.setLineDash([]);ctx.fillStyle='#4da3ff';ctx.strokeStyle='#fff';ctx.lineWidth=1.5;
-    for(const [hx,hy] of [[r[0],r[1]],[r[0]+r[2],r[1]],[r[0],r[1]+r[3]],[r[0]+r[2],r[1]+r[3]]]){
-      ctx.beginPath();ctx.arc(hx,hy,8,0,6.2832);ctx.fill();ctx.stroke();
-    }
+    [[r[0],r[1]],[r[0]+r[2],r[1]],[r[0],r[1]+r[3]],[r[0]+r[2],r[1]+r[3]]].forEach(([hx,hy],i)=>{
+      ctx.beginPath();ctx.arc(hx,hy,i===0?12:8,0,6.2832);
+      ctx.fillStyle=i===0?'#fff':'#4da3ff';ctx.fill();
+      ctx.strokeStyle=i===0?'#4da3ff':'#fff';ctx.lineWidth=1.5;ctx.stroke();
+      if(i===0){
+        ctx.save();ctx.translate(hx,hy);ctx.strokeStyle='#000';ctx.lineWidth=1.7;ctx.beginPath();
+        ctx.moveTo(-7,0);ctx.lineTo(7,0);ctx.moveTo(0,-7);ctx.lineTo(0,7);
+        ctx.moveTo(-7,0);ctx.lineTo(-4,-3);ctx.moveTo(-7,0);ctx.lineTo(-4,3);
+        ctx.moveTo(7,0);ctx.lineTo(4,-3);ctx.moveTo(7,0);ctx.lineTo(4,3);
+        ctx.moveTo(0,-7);ctx.lineTo(-3,-4);ctx.moveTo(0,-7);ctx.lineTo(3,-4);
+        ctx.moveTo(0,7);ctx.lineTo(-3,4);ctx.moveTo(0,7);ctx.lineTo(3,4);
+        ctx.stroke();ctx.restore();
+      }
+    });
   }
   ctx.setLineDash([]);
 }
@@ -531,8 +581,8 @@ cv.addEventListener('pointerdown',e=>{
   if(P.size===1&&tool==='select'){
     const pp=P.get(e.pointerId),[x,y]=toW(pp);
     const hd=handleAt(pp);
-    if(hd){const B=tb();mode=7;rs={A:[hd.cx?B[0]:B[2],hd.cy?B[1]:B[3]],g0:[x,y],k0:sel.k,tx0:sel.tx,ty0:sel.ty}}
-    else if(inSel(pp)){mode=6;mv0={x,y,tx:sel.tx,ty:sel.ty}}
+    if(hd&&!hd.move){const B=tb();mode=7;rs={A:[hd.cx?B[0]:B[2],hd.cy?B[1]:B[3]],g0:[x,y],k0:sel.k,tx0:sel.tx,ty0:sel.ty}}
+    else if(hd||inSel(pp)){mode=6;mv0={x,y,tx:sel.tx,ty:sel.ty}}
     else{commitSel();mode=5;mq={x0:x,y0:y,x1:x,y1:y}}
     sched();return;
   }
@@ -646,6 +696,8 @@ th.addEventListener('pointerup',()=>{dg=null});
 th.addEventListener('pointercancel',()=>{dg=null});
 ta.addEventListener('input',()=>{placeTA();keepVisible()});
 $('tdone').onclick=commitText;
+$('sdel').onclick=delSel;
+$('scopy').onclick=dupSel;
 cv.addEventListener('click',e=>{if(tool==='text'&&tapOK){tapOK=false;openText(pos(e))}});
 if(window.visualViewport)visualViewport.addEventListener('resize',keepVisible);
 document.addEventListener('gesturestart',e=>e.preventDefault());
@@ -725,6 +777,7 @@ function ui(){
   $('gridBtn').classList.toggle('on',grid);
   $('hint').hidden=strokes.length>0||!!cur||!!ed;
   if(ed)placeTA();
+  $('selbar').hidden=!sel;
 }
 
 /* ---------- export ---------- */
