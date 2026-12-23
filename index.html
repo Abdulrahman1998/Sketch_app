@@ -39,7 +39,11 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 #imp{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:9;width:min(86%,320px);background:#161616;border:1px solid #333;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;text-align:center}
 #imp button{background:#2a2a2a;color:var(--fg);border:0;border-radius:12px;padding:12px;font:inherit;touch-action:manipulation}
 #imp button[data-m=replace]{background:#5a1d1d;color:#ffb3b3}
-#save[hidden],#menu[hidden],#toast[hidden],#tmenu[hidden],#ta[hidden],#tbar[hidden],#th[hidden],#imp[hidden]{display:none}
+#pbox{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:9;width:min(86%,320px);background:#161616;border:1px solid #333;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;text-align:center}
+#pbed{min-height:70px;border:1px dashed #666;border-radius:12px;padding:12px;color:#aaa;user-select:text;-webkit-user-select:text;outline:none}
+#pbed:empty::before{content:"Press and hold here, then tap Paste";color:#777}
+#pbox button{background:#2a2a2a;color:var(--fg);border:0;border-radius:12px;padding:12px;font:inherit;touch-action:manipulation}
+#save[hidden],#menu[hidden],#toast[hidden],#tmenu[hidden],#ta[hidden],#tbar[hidden],#th[hidden],#imp[hidden],#pbox[hidden]{display:none}
 #hint{position:absolute;inset:0;display:grid;place-items:center;color:#4a4a4a;text-align:center;padding:0 40px;pointer-events:none}
 #hint[hidden]{display:none}
 #bar{background:var(--bar);border-top:1px solid var(--line)}
@@ -95,12 +99,18 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <button data-k="view">Current view (PNG)</button>
     <button data-k="svg">Vector SVG (infinite zoom)</button>
     <button data-k="pic">Add picture from device</button>
+    <button data-k="paste">Paste picture from clipboard</button>
     <button data-k="import">Open SVG (continue editing)</button>
   </div>
   <div id="toast" hidden></div>
   <div id="tmenu" hidden></div>
   <input id="file" type="file" accept=".svg,image/svg+xml" hidden>
   <input id="pic" type="file" accept="image/*" hidden>
+  <div id="pbox" hidden>
+    <div>Paste a picture</div>
+    <div id="pbed" contenteditable="true" role="textbox" aria-label="Paste here"></div>
+    <button id="pcancel">Cancel</button>
+  </div>
   <div id="imp" hidden>
     <div>Your canvas already has a drawing.</div>
     <button data-m="replace">Replace it</button>
@@ -530,6 +540,37 @@ async function addPicture(file){
   toast('Picture added. Move it or resize it.');
 }
 $('pic').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)addPicture(f)};
+
+/* ---------- paste a picture from the clipboard ---------- */
+async function pasteClip(){
+  commitText();
+  try{
+    if(!navigator.clipboard||!navigator.clipboard.read)throw new Error('unsupported');
+    const items=await navigator.clipboard.read();
+    for(const it of items){
+      const t=it.types.find(x=>x.startsWith('image/'));
+      if(t){addPicture(await it.getType(t));return}
+    }
+    toast('No picture in the clipboard');
+  }catch(err){
+    $('pbed').innerHTML='';
+    $('pbox').hidden=false;
+  }
+}
+document.addEventListener('paste',e=>{
+  if(document.activeElement===ta)return;
+  const items=e.clipboardData&&e.clipboardData.items;
+  if(!items)return;
+  for(const it of items){
+    if(it.kind==='file'&&it.type.startsWith('image/')){
+      e.preventDefault();$('pbox').hidden=true;
+      addPicture(it.getAsFile());
+      return;
+    }
+  }
+  if(!$('pbox').hidden){e.preventDefault();toast('No picture found in what you pasted')}
+});
+$('pcancel').onclick=()=>{$('pbox').hidden=true};
 
 /* ---------- text ---------- */
 const REF=100,LH=1.6,FONT='700 100px "Noto Sans","Noto Sans Arabic",sans-serif';
@@ -1126,7 +1167,7 @@ async function doSave(kind){
   }
 }
 $('save').onclick=()=>{commitText();$('tmenu').hidden=true;$('menu').hidden=!$('menu').hidden};
-$('menu').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k==='pic'){$('menu').hidden=true;commitText();$('pic').click();return}if(k==='import'){$('menu').hidden=true;commitText();$('file').click();return}if(k)doSave(k)};
+$('menu').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k==='paste'){$('menu').hidden=true;pasteClip();return}if(k==='pic'){$('menu').hidden=true;commitText();$('pic').click();return}if(k==='import'){$('menu').hidden=true;commitText();$('file').click();return}if(k)doSave(k)};
 cv.addEventListener('pointerdown',()=>{$('menu').hidden=true;$('tmenu').hidden=true});
 
 /* ---------- autosave ---------- */
