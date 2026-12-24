@@ -729,6 +729,7 @@ cv.addEventListener('pointerdown',e=>{
   e.preventDefault();
   cv.setPointerCapture(e.pointerId);
   P.set(e.pointerId,pos(e));
+  if(P.size===1&&tool==='hand'){const p=pos(e);mode=8;g={px:p.x,py:p.y,vx:v.x,vy:v.y};return}
   if(P.size===1&&tool==='text'){mode=4;tapOK=true;tapS=pos(e);return}
   if(P.size===1&&tool==='select'){
     const pp=P.get(e.pointerId),[x,y]=toW(pp);
@@ -769,6 +770,7 @@ cv.addEventListener('pointermove',e=>{
       }
       sched();
     }
+    if(mode===8){const q=P.get(e.pointerId);v.x=g.vx+q.x-g.px;v.y=g.vy+q.y-g.py;dirty=true;sched()}
     if(mode===4&&tapS){const q=P.get(e.pointerId);if(Math.hypot(q.x-tapS.x,q.y-tapS.y)>10)tapOK=false}
     if(mode===2&&P.size>=2){
       const [a,b]=[...P.values()];
@@ -784,7 +786,11 @@ function up(e,cancel){
   if(mode===1&&cur){if(cancel)cur=null;else commit()}
   if(mode===5)finishMarquee(cancel);
   if(P.size===0){mode=0;g=null;save();sched()}
-  else if(mode===2){if(P.size>=2)startG();else mode=3}
+  else if(mode===2){
+    if(P.size>=2)startG();
+    else if(tool==='hand'){const p=[...P.values()][0];mode=8;g={px:p.x,py:p.y,vx:v.x,vy:v.y}}
+    else mode=3;
+  }
 }
 cv.addEventListener('pointerup',e=>up(e,false));
 cv.addEventListener('pointercancel',e=>up(e,true));
@@ -884,9 +890,10 @@ const ICON={
   rect:'<rect x="3" y="7" width="18" height="10"/>',
   frect:'<rect x="3" y="7" width="18" height="10" fill="currentColor"/>',
   text:'<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
-  select:'<rect x="3" y="3" width="13" height="13" stroke-dasharray="3 2.5"/><path d="M12 12l8 3-3.2 1.3L15 20z"/>'
+  select:'<rect x="3" y="3" width="13" height="13" stroke-dasharray="3 2.5"/><path d="M12 12l8 3-3.2 1.3L15 20z"/>',
+  hand:'<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>'
 };
-const NAMES={pen:'Pen',eraser:'Eraser',line:'Line',circle:'Circle',rect:'Rectangle',frect:'Filled rectangle',text:'Text',select:'Select and move'};
+const NAMES={pen:'Pen',eraser:'Eraser',line:'Line',circle:'Circle',rect:'Rectangle',frect:'Filled rectangle',text:'Text',select:'Select and move',hand:'Move view'};
 const svgI=k=>`<svg viewBox="0 0 24 24">${ICON[k]}</svg>`;
 const grp=t=>t==='eraser'?'e':t==='text'?'t':'p';
 function setTool(k){
@@ -899,6 +906,8 @@ function setTool(k){
   }
   if(k==='text')toast('Tap the canvas, then type');
   if(k==='select')toast('Drag a box around what to move');
+  if(k==='hand')toast('Drag with one finger to move around');
+  cv.style.cursor=k==='hand'?'grab':'';
   tool=k;$('toolBtn').innerHTML=svgI(k);$('tmenu').hidden=true;dot();
   [...$('tmenu').children].forEach(b=>b.classList.toggle('on',b.dataset.k===k));
 }
