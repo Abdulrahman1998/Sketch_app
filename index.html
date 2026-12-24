@@ -660,6 +660,7 @@ function frame(){
   if(sel){setT(ctx);ctx.translate(sel.tx,sel.ty);ctx.scale(sel.k,sel.k);for(const s of sel.list)path(ctx,s)}
   if(grid)drawGrid(ctx);
   overlay();
+  drawFlash();
   ui();
 }
 function sched(){if(!raf)raf=requestAnimationFrame(frame)}
@@ -956,6 +957,65 @@ $('slock').onclick=()=>{
   save();sched();
   toast(on?'Locked':'Unlocked');
 };
+
+/* ---------- follow undo / redo ---------- */
+let glide=0,flash=null;
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const sig=x=>x.p.join()+'|'+x.w;
+const union=list=>list.map(sb).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);
+function stopGlide(){if(glide){cancelAnimationFrame(glide);glide=0;save()}}
+function focusBox(b,gone){
+  stopGlide();
+  const cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2,big=Math.max(b[2]-b[0],b[3]-b[1],1e-6);
+  const room=Math.min(W/Math.max(b[2]-b[0],1e-6),H/Math.max(b[3]-b[1],1e-6))*0.7;
+  let z=v.z;
+  if(z>room)z=room;                        /* too large for the screen: zoom out */
+  else if(big*z<48)z=Math.min(96/big,room); /* too small to see: zoom in */
+  z=clampZ(z);
+  const x0=(W/2-v.x)/v.z,y0=(H/2-v.y)/v.z,z0=v.z,t0=performance.now(),dur=calm.matches?0:450;
+  flash={b,gone,t:t0+dur};
+  const step=now=>{
+    const t=dur?Math.min(Math.max((now-t0)/dur,0),1):1;
+    const k=t<.5?4*t*t*t:1-Math.pow(2-2*t,3)/2;
+    v.z=z0*Math.pow(z/z0,k);
+    v.x=W/2-(x0+(cx-x0)*k)*v.z;v.y=H/2-(y0+(cy-y0)*k)*v.z;
+    dirty=true;sched();
+    if(t<1)glide=requestAnimationFrame(step);else{glide=0;save()}
+  };
+  glide=requestAnimationFrame(step);
+}
+function drawFlash(){
+  if(!flash)return;
+  const age=performance.now()-flash.t;
+  if(age>1100){flash=null;return}
+  const b=flash.b,pad=10,a=age<500?1:1-(age-500)/600;
+  const x=b[0]*v.z+v.x-pad,y=b[1]*v.z+v.y-pad,w=(b[2]-b[0])*v.z+2*pad,h=(b[3]-b[1])*v.z+2*pad;
+  ctx.save();
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.globalAlpha=Math.max(a,0);ctx.lineWidth=2;ctx.strokeStyle='#4da3ff';ctx.fillStyle='rgba(77,163,255,.10)';
+  if(flash.gone)ctx.setLineDash([6,5]);
+  ctx.beginPath();
+  if(ctx.roundRect)ctx.roundRect(x,y,w,h,8);else ctx.rect(x,y,w,h);
+  ctx.fill();ctx.stroke();
+  ctx.restore();
+  sched();
+}
+for(const id of ['undo','redo']){
+  const run=$(id).onclick;
+  $(id).onclick=()=>{
+    commitText();
+    const before=new Map(strokes.map(x=>[x,sig(x)]));
+    run();
+    const now=new Set(strokes);
+    let list=strokes.filter(x=>before.get(x)!==sig(x)),gone=false;
+    if(!list.length){list=[...before.keys()].filter(x=>!now.has(x));gone=true}
+    if(list.length)focusBox(union(list),gone);
+  };
+}
+cv.addEventListener('pointerdown',stopGlide,true);
+cv.addEventListener('wheel',stopGlide,{capture:true,passive:true});
+$('zoom').addEventListener('click',stopGlide);
+$('clear').addEventListener('click',()=>{stopGlide();flash=null});
 
 /* ---------- export ---------- */
 let dl=null,tt=0;
