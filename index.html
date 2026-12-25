@@ -71,7 +71,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 #sdel{color:#ff8a8a}
 #selbar #slock.on{background:#ffe066;border-color:#ffe066;color:#000}
 .sw[data-c="#000000"]{box-shadow:inset 0 0 0 1px #777}
-#selbar[hidden]{display:none}
+#selbar[hidden],#selbar button[hidden]{display:none}
+#selbar #sA svg,#selbar #sB svg{width:32px;height:24px;stroke-width:2.5}
 @media (max-height:720px){#selbar button{width:40px;height:40px}#selbar{gap:8px}}
 #tmenu{max-height:calc(100% - 16px);overflow-y:auto}
 @media (max-height:720px){
@@ -131,6 +132,9 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   <textarea id="ta" hidden wrap="off" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="Type text"></textarea>
   <div id="tbar" hidden><button id="tdone">Done</button></div>
   <div id="selbar" hidden>
+    <button id="sA" aria-label="Change start style" hidden></button>
+    <button id="sB" aria-label="Change end style" hidden></button>
+    <button id="sF" aria-label="Filled or outline" hidden></button>
     <button id="slock" aria-label="Lock selected" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.7-1.5"/></svg></button>
     <button id="sdel" aria-label="Delete selected"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
     <button id="scopy" aria-label="Copy selected"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg></button>
@@ -224,8 +228,11 @@ function pick(r){
   if(inside.length){const f=free(inside);return f.length?f:inside.slice(-1)}
   const f=free(touch);return f.length?f:touch.slice(-1);
 }
-function snap(s){return{p:s.p.slice(),w:s.w,f:s.f,r:s.r}}
-function restore(list,sn){list.forEach((s,i)=>{s.p=sn[i].p.slice();s.w=sn[i].w;if(sn[i].f!==undefined)s.f=sn[i].f;if(sn[i].r!==undefined)s.r=sn[i].r})}
+function snap(s){return{p:s.p.slice(),w:s.w,f:s.f,c:s.c,r:s.r,a:s.a,b:s.b,fl:s.fl}}
+function restore(list,sn){list.forEach((s,i)=>{
+  const n=sn[i];s.p=n.p.slice();s.w=n.w;
+  for(const k of ['f','c','r','a','b','fl']){if(n[k]!==undefined)s[k]=n[k];else delete s[k]}
+})}
 function applyT(list,k,tx,ty){
   for(const s of list){
     const p=s.p;
@@ -546,13 +553,44 @@ function selectList(list){
   dirty=true;sched();
 }
 function tapPick(x,y){
+  const m=12/v.z,r=[x-m,y-m,x+m,y+m];
   for(let i=strokes.length-1;i>=0;i--){
-    const s=strokes[i];
-    if(s.t!=='i')continue;
-    if(x>=Math.min(s.p[0],s.p[2])&&x<=Math.max(s.p[0],s.p[2])&&y>=Math.min(s.p[1],s.p[3])&&y<=Math.max(s.p[1],s.p[3])){
-      selectList([s]);toast('Picture selected');return;
-    }
+    const s=strokes[i],b=sb(s);
+    if(s.e||b[2]<r[0]||b[0]>r[2]||b[3]<r[1]||b[1]>r[3]||!hits(s,r))continue;
+    selectList([s]);return;
   }
+}
+/* change a property of the selected items, as one undo step */
+function editSel(change,tag){
+  const list=sel.list;
+  if(list.some(s=>s.lk)){toast('Locked. Unlock to change.');return}
+  if(sel.k!==1||sel.tx||sel.ty){commitSel();selectList(list)}
+  const before=list.map(snap);list.forEach(change);const after=list.map(snap);
+  if(JSON.stringify(before)===JSON.stringify(after))return;
+  const m=mvs[mvs.length-1];
+  if(tag&&m&&m.tag===tag&&m.list===list&&m.n===strokes.length)m.after=after;
+  else mvs.push({mv:1,tag,list,before,after,n:strokes.length});
+  redo=[];selectList(list);save();
+}
+function resizeItem(s,i){
+  if(s.t==='i'||s.e)return;
+  if(s.t==='x'){
+    const f=LV.t[i]/v.z,k=f/s.f,p=s.p,ax=s.d==='rtl'?p[2]:p[0],ay=p[1];
+    s.p=[ax+(p[0]-ax)*k,ay,ax+(p[2]-ax)*k,ay+(p[3]-ay)*k].map(rd4);
+    s.f=rd4(f);s.w=rd4(f*.2);
+  }else{
+    s.w=+(LV.p[i]/v.z).toFixed(6);
+    if(s.t==='l'&&s.r)s.r=+((22+3*LV.p[i])/v.z).toFixed(6);
+  }
+}
+/* the one value all items share, or null */
+const same=a=>a.length&&a.every(x=>x===a[0])?a[0]:null;
+function syncSel(){
+  const l=sel.list.find(s=>s.t==='l'),r=sel.list.find(s=>s.t==='r');
+  const set=(id,html)=>{const b=$(id);b.hidden=!html;if(html&&b.dataset.h!==html){b.dataset.h=html;b.innerHTML=html}};
+  set('sA',l&&capSVG(0,l.a||0));
+  set('sB',l&&capSVG(1,l.b||0));
+  set('sF',r&&`<svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2"${r.fl?' style="fill:currentColor"':''}/></svg>`);
 }
 async function addPicture(file){
   let r;
@@ -878,7 +916,7 @@ cv.addEventListener('pointerdown',e=>{
   if(P.size===1){
     mode=1;
     const [x,y]=toW(P.get(e.pointerId));
-    cur=tool==='pen'?{c:color,w:size/v.z,p:[x,y]}:tool==='eraser'?{c:'#000000',w:size/v.z,p:[x,y],e:1}:{c:color,w:size/v.z,p:[x,y,x,y],sh:[x,y],t:tool==='circle'?'c':tool==='line'?undefined:'r',fl:tool==='frect'?1:undefined};
+    cur=tool==='pen'?{c:color,w:size/v.z,p:[x,y]}:tool==='eraser'?{c:'#000000',w:size/v.z,p:[x,y],e:1}:{c:color,w:size/v.z,p:[x,y,x,y],sh:[x,y],t:tool==='circle'?'c':'r',fl:tool==='frect'?1:undefined};
     sched();
   }else{
     if(cur){if(cur.p.length>=16)commit();else cur=null}
@@ -1001,7 +1039,7 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());
 
 /* ---------- toolbar ---------- */
 const cb=$('colors');
-function setColor(c){color=c;if(pl){pl.c=c;sched()}mark();dot();if(ed){ed.c=c;placeTA()}save()}
+function setColor(c,tag){if(sel){editSel(s=>{if(s.t!=='i'&&!s.e)s.c=c},tag);return}color=c;if(pl){pl.c=c;sched()}mark();dot();if(ed){ed.c=c;placeTA()}save()}
 COLORS.forEach(c=>{
   const b=document.createElement('button');
   b.className='sw';b.style.background=c;b.dataset.c=c;b.setAttribute('aria-label','Color '+c);
@@ -1010,9 +1048,10 @@ COLORS.forEach(c=>{
 const ci=document.createElement('input');
 ci.type='color';ci.className='sw custom';ci.value=/^#[0-9a-f]{6}$/i.test(color)?color:'#ffffff';
 ci.setAttribute('aria-label','Custom color');
-ci.oninput=()=>setColor(ci.value);cb.appendChild(ci);
+ci.oninput=()=>setColor(ci.value,'pick');ci.onchange=()=>{const m=mvs[mvs.length-1];if(m)delete m.tag};cb.appendChild(ci);
 function mark(){
-  [...cb.children].forEach(b=>b.classList.toggle('on',b.dataset.c?b.dataset.c===color:!COLORS.includes(color)));
+  const c=sel?same(sel.list.filter(s=>s.t!=='i').map(s=>s.c)):color;
+  [...cb.children].forEach(b=>b.classList.toggle('on',b.dataset.c?b.dataset.c===c:!!c&&!COLORS.includes(c)));
 }
 /* ten sizes per tool group: pen and shapes, eraser, text */
 const LV={p:[1,2,3,4,6,8,12,18,26,40],e:[2,4,8,12,16,20,24,28,34,40],t:[10,14,18,22,28,36,48,64,90,120]};
@@ -1023,17 +1062,16 @@ for(let i=0;i<10;i++){
   b.type='button';b.setAttribute('role','radio');b.setAttribute('aria-label','Size '+(i+1));
   b.innerHTML=(i+1)+'<i></i>';
   b.style.setProperty('--d',(3+i*13/9).toFixed(1)+'px');
-  b.onclick=()=>{size=LV[grp(tool)][i];if(pl){pl.w=size/v.z;pl.r=corner();sched()}dot();if(ed){ed.f=size/v.z;placeTA()}save()};
+  b.onclick=()=>{if(sel){editSel(s=>resizeItem(s,i));return}size=LV[grp(tool)][i];if(pl){pl.w=size/v.z;pl.r=corner();sched()}dot();if(ed){ed.f=size/v.z;placeTA()}save()};
   $('sizes').appendChild(b);
 }
 function dot(){   /* light up the active size */
-  const n=level(grp(tool),size);
+  const n=sel?same(sel.list.filter(s=>s.t!=='i'&&!s.e).map(s=>s.t==='x'?level('t',s.f*v.z):level('p',s.w*v.z))):level(grp(tool),size);
   [...$('sizes').children].forEach((b,i)=>{b.classList.toggle('on',i===n);b.setAttribute('aria-checked',i===n)});
 }
 const ICON={
   pen:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
   eraser:'<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>',
-  line:'<path d="M5 19L19 5"/>',
   circle:'<circle cx="12" cy="12" r="8"/>',
   rect:'<rect x="3" y="7" width="18" height="10"/>',
   frect:'<rect x="3" y="7" width="18" height="10" fill="currentColor"/>',
@@ -1042,7 +1080,7 @@ const ICON={
   select:'<rect x="3" y="3" width="13" height="13" stroke-dasharray="3 2.5"/><path d="M12 12l8 3-3.2 1.3L15 20z"/>',
   hand:'<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>'
 };
-const NAMES={pen:'Pen',eraser:'Eraser',line:'Line',circle:'Circle',rect:'Rectangle',frect:'Filled rectangle',poly:'Continuous line',text:'Text',select:'Select and move',hand:'Move view'};
+const NAMES={pen:'Pen',eraser:'Eraser',circle:'Circle',rect:'Rectangle',frect:'Filled rectangle',poly:'Continuous line',text:'Text',select:'Select and move',hand:'Move view'};
 const svgI=k=>`<svg viewBox="0 0 24 24">${ICON[k]}</svg>`;
 const grp=t=>t==='eraser'?'e':t==='text'?'t':'p';
 function setTool(k){
@@ -1088,6 +1126,8 @@ function ui(){
   $('hint').hidden=strokes.length>0||!!cur||!!ed||!!pl;
   if(ed)placeTA();
   $('selbar').hidden=!sel;
+  dot();mark();
+  if(sel)syncSel();
   if(sel){
     const on=sel.list.every(s=>s.lk),b=$('slock');
     if(b.getAttribute('aria-pressed')!==String(on)){
@@ -1109,7 +1149,7 @@ $('slock').onclick=()=>{
 /* ---------- follow undo / redo ---------- */
 let glide=0,flash=null;
 const calm=matchMedia('(prefers-reduced-motion: reduce)');
-const sig=x=>x.p.join()+'|'+x.w;
+const sig=x=>[x.p.join(),x.w,x.c,x.a,x.b,x.fl,x.f].join('|');
 const union=list=>list.map(sb).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);
 function stopGlide(){if(glide){cancelAnimationFrame(glide);glide=0;save()}}
 function focusBox(b){
@@ -1180,16 +1220,26 @@ const HEAD=['',
   '<path d="M3 12l9-6v12z" fill="currentColor"/>',
   '<path d="M6 5v14"/>',
   '<path d="M9 5l6 7-6 7-6-7z" fill="currentColor"/>'];
+const capSVG=(i,type)=>`<svg viewBox="0 0 32 24"><g${i?' transform="matrix(-1 0 0 1 32 0)"':''}><path d="M8 12h21"/>${HEAD[type]}</g></svg>`;
 function capButton(id,i){
   const b=$(id),name=i?'End':'Start';
   const paint=()=>{
-    b.innerHTML=`<svg viewBox="0 0 32 24"><g${i?' transform="matrix(-1 0 0 1 32 0)"':''}><path d="M8 12h21"/>${HEAD[caps[i]]}</g></svg>${name.toUpperCase()}`;
+    b.innerHTML=capSVG(i,caps[i])+name.toUpperCase();
     b.setAttribute('aria-label',name+' style: '+CAPS[caps[i]]+'. Tap to change');
   };
   b.onclick=()=>{caps[i]=(caps[i]+1)%CAPS.length;paint();toast(name+': '+CAPS[caps[i]]);save();sched()};
   paint();
 }
 capButton('capA',0);capButton('capB',1);
+['a','b'].forEach((k,i)=>{$(i?'sB':'sA').onclick=()=>{
+  const n=((sel.list.find(s=>s.t==='l')[k]||0)+1)%CAPS.length;
+  editSel(s=>{if(s.t==='l'){if(n)s[k]=n;else delete s[k]}});
+  toast((i?'End: ':'Start: ')+CAPS[n]);
+}});
+$('sF').onclick=()=>{
+  const on=!sel.list.every(s=>s.t!=='r'||s.fl);
+  editSel(s=>{if(s.t==='r'){if(on)s.fl=1;else delete s.fl}});
+};
 $('ldone').onclick=finishLine;
 $('clear').addEventListener('click',()=>{back=[]});
 
