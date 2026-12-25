@@ -622,25 +622,37 @@ function path(c,s){
   c.lineTo(p[n-2],p[n-1]);
   c.strokeStyle=s.c;c.lineWidth=s.w;c.lineCap='round';c.lineJoin='round';c.stroke();
 }
+/* Nested grid: every square always splits into the same 5x5 smaller ones.
+   A line's look depends only on how big its squares are on screen, so it changes smoothly with zoom. */
+function ramp(s,pts){
+  if(s<=pts[0][0])return pts[0][1];
+  for(let i=1;i<pts.length;i++){
+    const [a,p]=pts[i-1],[b,q]=pts[i];
+    if(s<=b)return p+(q-p)*Math.log(s/a)/Math.log(b/a);
+  }
+  return pts[pts.length-1][1];
+}
 function drawGrid(c){
   c.setTransform(dpr,0,0,dpr,0,0);
-  const z=v.z,min=28/z,pw=Math.pow(10,Math.floor(Math.log10(min)));
-  let st=pw*10;
-  for(const m of [1,2,5,10]){if(m*pw>=min){st=m*pw;break}}
-  const x0=Math.floor(-v.x/z/st),x1=Math.ceil((W-v.x)/z/st);
-  const y0=Math.floor(-v.y/z/st),y1=Math.ceil((H-v.y)/z/st);
-  for(let pass=0;pass<2;pass++){
+  const z=v.z;
+  let st=50*Math.pow(5,Math.ceil(Math.log(8/(50*z))/Math.log(5)));  /* finest level: 8px apart or more */
+  for(let last=false;!last;st*=5){
+    const gap=st*z;
+    last=gap>=1000;   /* from here up all lines look alike */
+    const x0=Math.floor(-v.x/gap),x1=Math.ceil((W-v.x)/gap);
+    const y0=Math.floor(-v.y/gap),y1=Math.ceil((H-v.y)/gap);
     c.beginPath();
     for(let i=x0;i<=x1;i++){
-      if((i%5===0)!==(pass===1))continue;
-      const sx=Math.round(i*st*z+v.x)+.5;c.moveTo(sx,0);c.lineTo(sx,H);
+      if(!last&&i%5===0)continue;   /* belongs to a bigger level */
+      const sx=Math.round(i*gap+v.x)+.5;c.moveTo(sx,0);c.lineTo(sx,H);
     }
     for(let i=y0;i<=y1;i++){
-      if((i%5===0)!==(pass===1))continue;
-      const sy=Math.round(i*st*z+v.y)+.5;c.moveTo(0,sy);c.lineTo(W,sy);
+      if(!last&&i%5===0)continue;
+      const sy=Math.round(i*gap+v.y)+.5;c.moveTo(0,sy);c.lineTo(W,sy);
     }
-    c.strokeStyle=pass?'rgba(255,255,255,.22)':'rgba(255,255,255,.09)';
-    c.lineWidth=1;c.stroke();
+    c.strokeStyle='rgba(255,255,255,'+ramp(gap,[[8,0],[40,.09],[200,.22]])+')';
+    c.lineWidth=ramp(gap,[[8,.5],[40,1],[200,1.5],[1000,2]]);
+    c.stroke();
   }
 }
 function rebuild(){
