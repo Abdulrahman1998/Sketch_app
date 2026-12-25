@@ -98,11 +98,14 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 #linebar svg{width:32px;height:24px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 #linebar #ldone{background:#fff;color:#000;border-color:#fff}
 #linebar #ldone:disabled{opacity:.28}
+#ering{position:absolute;z-index:20;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:rgba(255,255,255,.18);border:1.5px solid rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(0,0,0,.65),0 2px 10px rgba(0,0,0,.45)}
+#ering[hidden]{display:none}
 </style>
 </head>
 <body>
 <div id="stage">
   <canvas id="cv"></canvas>
+  <div id="ering" hidden></div>
   <div id="hint">Draw with one finger. Pinch with two to zoom and move.</div>
   <button id="zoom" aria-label="Fit drawing to screen">×1.0</button>
   <button id="save" hidden>Save</button>
@@ -867,6 +870,13 @@ function drawLine(c){   /* the line being built, with a marker on each placed po
   c.lineWidth=1.5/v.z;c.strokeStyle='#4da3ff';
   for(let i=0;i<p.length;i+=2){c.beginPath();c.arc(p[i],p[i+1],Math.max(base.w/2,5/v.z),0,6.2832);c.stroke()}
 }
+/* see-through circle showing what the eraser covers */
+function ring(p){
+  const e=$('ering');e.hidden=!p;
+  if(!p)return;
+  e.style.width=e.style.height=Math.max(size,6)+'px';
+  e.style.left=p.x+'px';e.style.top=p.y+'px';
+}
 const P=new Map();let mode=0,g=null; // 0 idle, 1 drawing, 2 pinch, 3 wait for lift
 const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
 const toW=p=>[(p.x-v.x)/v.z,(p.y-v.y)/v.z];
@@ -916,11 +926,12 @@ cv.addEventListener('pointerdown',e=>{
   if(P.size===1){
     mode=1;
     const [x,y]=toW(P.get(e.pointerId));
+    if(tool==='eraser')ring(P.get(e.pointerId));
     cur=tool==='pen'?{c:color,w:size/v.z,p:[x,y]}:tool==='eraser'?{c:'#000000',w:size/v.z,p:[x,y],e:1}:{c:color,w:size/v.z,p:[x,y,x,y],sh:[x,y],t:tool==='circle'?'c':'r',fl:tool==='frect'?1:undefined};
     sched();
   }else{
     if(cur){if(cur.p.length>=16)commit();else cur=null}
-    tapOK=false;mq=null;ghost=null;mode=2;startG();sched();
+    ring(null);tapOK=false;mq=null;ghost=null;mode=2;startG();sched();
   }
 });
 cv.addEventListener('pointermove',e=>{
@@ -928,6 +939,7 @@ cv.addEventListener('pointermove',e=>{
   if(mode===1&&cur){
     const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];
     for(const ev of (evs.length?evs:[e])){const p=pos(ev);P.set(e.pointerId,p);if(cur.sh)shape(p);else add(p)}
+    if(cur.e)ring(pos(e));
     sched();
   }else{
     P.set(e.pointerId,pos(e));
@@ -958,6 +970,7 @@ cv.addEventListener('pointermove',e=>{
 function up(e,cancel){
   if(!P.has(e.pointerId))return;
   P.delete(e.pointerId);
+  ring(null);
   if(mode===1&&cur){if(cancel)cur=null;else commit()}
   if(mode===5)finishMarquee(cancel);
   if(mode===9&&ghost){if(!cancel)addPoint(ghost);ghost=null;sched()}
