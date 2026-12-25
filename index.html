@@ -48,8 +48,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 #hint[hidden]{display:none}
 #bar{background:var(--bar);border-top:1px solid var(--line)}
 .row{display:flex;align-items:center}
-#colors{gap:10px;padding:10px 14px 8px;overflow-x:auto;scrollbar-width:none}
+#colors{gap:6px;padding:10px 12px 8px;overflow-x:auto;scrollbar-width:none}
 .sw{flex:none;width:30px;height:30px;border-radius:50%;border:0;padding:0;touch-action:manipulation}
+.sw.barber{background:repeating-linear-gradient(135deg,#fff 0 4px,#000 4px 8px) 0 0/11.314px 11.314px;box-shadow:inset 0 0 0 1px #777;animation:barber .6s linear infinite}
+@keyframes barber{to{background-position:11.314px 0}}
 .sw.on{outline:2px solid #fff;outline-offset:2px}
 .custom{appearance:none;-webkit-appearance:none;background:conic-gradient(#f55,#fd5,#5f8,#5df,#58f,#d5f,#f55)}
 .custom::-webkit-color-swatch-wrapper,.custom::-webkit-color-swatch,.custom::-moz-color-swatch{opacity:0;border:0;padding:0}
@@ -165,7 +167,17 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 const $=id=>document.getElementById(id);
 const cv=$('cv'),ctx=cv.getContext('2d');
 const base=document.createElement('canvas'),bx=base.getContext('2d');
-const COLORS=['#ffffff','#000000','#ff5a5f','#ffa94d','#ffe066','#69db7c','#4d96ff','#b197fc'];
+/* "barber" is a moving black and white stripe colour */
+const BARBER='barber',tile=document.createElement('canvas');
+tile.width=tile.height=64;
+{const t=tile.getContext('2d');t.fillStyle='#fff';t.fillRect(0,0,64,64);t.fillStyle='#000';t.fillRect(0,0,32,64)}
+function ink(c,col){
+  if(col!==BARBER)return col;
+  const pat=c.createPattern(tile,'repeat'),per=16*dpr,move=(performance.now()*.03*dpr)%(per*Math.SQRT2);
+  pat.setTransform(c.getTransform().invertSelf().translate(move,0).rotate(45).scale(per/64));
+  return pat;
+}
+const COLORS=['#ffffff','#000000',BARBER,'#ff5a5f','#ffa94d','#ffe066','#69db7c','#4d96ff','#b197fc'];
 let dpr=1,W=0,H=0,v={x:0,y:0,z:1},strokes=[],redo=[],cur=null;
 let color='#ffffff',size=3,grid=true,dirty=true,raf=0,tool='pen',wiped=null,SZ={p:3,e:12,t:28},ed=null,tapOK=false,tapS=null,MET=null,sel=null,selSet=null,mq=null,mv0=null,rs=null,mvs=[],pl=null,ghost=null,back=[],caps=[0,0];
 
@@ -676,7 +688,7 @@ function drawText(c,s){
   const M=met(),k=s.f/REF;
   c.save();
   c.translate(s.d==='rtl'?s.p[2]:s.p[0],s.p[1]);c.scale(k,k);
-  c.font=FONT;c.fillStyle=s.c;c.direction=s.d;c.textAlign='start';c.textBaseline='alphabetic';
+  c.font=FONT;c.fillStyle=ink(c,s.c);c.direction=s.d;c.textAlign='start';c.textBaseline='alphabetic';
   s.x.split('\n').forEach((l,i)=>{if(l)c.fillText(l,0,i*M.lh+M.off)});
   c.restore();
 }
@@ -724,7 +736,7 @@ function capsOf(s){
   return out;
 }
 function drawPoly(c,s){
-  c.strokeStyle=c.fillStyle=s.c;c.lineWidth=s.w;c.lineCap='round';c.lineJoin='round';
+  c.strokeStyle=c.fillStyle=ink(c,s.c);c.lineWidth=s.w;c.lineCap='round';c.lineJoin='round';
   if(s.p.length>=4){
     trace(s,(x,y)=>c.moveTo(x,y),(x,y)=>c.lineTo(x,y),(...a)=>c.bezierCurveTo(...a));
     c.stroke();
@@ -743,21 +755,21 @@ function path(c,s){
   if(s.t==='x'){drawText(c,s);return}
   if(s.t==='l'){drawPoly(c,s);return}
   if(s.t){
-    c.strokeStyle=s.c;c.lineWidth=s.w;c.lineJoin='round';
+    c.strokeStyle=ink(c,s.c);c.lineWidth=s.w;c.lineJoin='round';
     if(s.t==='c')c.arc((p[0]+p[2])/2,(p[1]+p[3])/2,Math.abs(p[2]-p[0])/2,0,6.2832);
     else{
       const [x0,y0,x1,y1,r]=rbox(s);
       c.moveTo(x0+r,y0);c.arcTo(x1,y0,x1,y1,r);c.arcTo(x1,y1,x0,y1,r);c.arcTo(x0,y1,x0,y0,r);c.arcTo(x0,y0,x1,y0,r);c.closePath();
     }
-    if(s.fl){c.fillStyle=s.c;c.fill()}
+    if(s.fl){c.fillStyle=ink(c,s.c);c.fill()}
     c.stroke();return;
   }
-  if(n<4){c.arc(p[0],p[1],s.w/2,0,6.2832);c.fillStyle=s.c;c.fill();return}
+  if(n<4){c.arc(p[0],p[1],s.w/2,0,6.2832);c.fillStyle=ink(c,s.c);c.fill();return}
   c.moveTo(p[0],p[1]);
   if(s.sg){for(let i=2;i<n-2;i+=2)c.lineTo(p[i],p[i+1])}
   else for(let i=2;i<n-2;i+=2)c.quadraticCurveTo(p[i],p[i+1],(p[i]+p[i+2])/2,(p[i+1]+p[i+3])/2);
   c.lineTo(p[n-2],p[n-1]);
-  c.strokeStyle=s.c;c.lineWidth=s.w;c.lineCap='round';c.lineJoin='round';c.stroke();
+  c.strokeStyle=ink(c,s.c);c.lineWidth=s.w;c.lineCap='round';c.lineJoin='round';c.stroke();
 }
 /* Nested grid: every square always splits into the same 5x5 smaller ones.
    A line's look depends only on how big its squares are on screen, so it changes smoothly with zoom. */
@@ -812,6 +824,8 @@ function frame(){
   overlay();
   drawFlash();
   ui();
+  /* keep the stripes moving while any are on the board */
+  if(strokes.some(s=>s.c===BARBER)||color===BARBER&&(cur||pl||ghost)){dirty=true;sched()}
 }
 function sched(){if(!raf)raf=requestAnimationFrame(frame)}
 function resize(){
@@ -994,7 +1008,7 @@ function placeTA(){
   const L=layout(ta.value||' '),px=ed.f*v.z,k=px/REF,w=L.W*k+px*0.35,h=L.H*k;
   const sx=ed.ax*v.z+v.x,sy=ed.ay*v.z+v.y;
   ta.dir=L.d;ta.style.fontSize=px+'px';ta.style.lineHeight=(px*LH)+'px';
-  ta.style.width=w+'px';ta.style.height=h+'px';ta.style.color=ed.c;
+  ta.style.width=w+'px';ta.style.height=h+'px';ta.style.color=ed.c===BARBER?'#fff':ed.c;
   const bl=L.d==='rtl'?sx-w:sx,th=$('th');
   ta.style.left=bl+'px';ta.style.top=sy+'px';
   const hx=L.d==='rtl'?bl+w-14:bl-22,hy=sy-22;
@@ -1055,7 +1069,7 @@ const cb=$('colors');
 function setColor(c,tag){if(sel){editSel(s=>{if(s.t!=='i'&&!s.e)s.c=c},tag);return}color=c;if(pl){pl.c=c;sched()}mark();dot();if(ed){ed.c=c;placeTA()}save()}
 COLORS.forEach(c=>{
   const b=document.createElement('button');
-  b.className='sw';b.style.background=c;b.dataset.c=c;b.setAttribute('aria-label','Color '+c);
+  b.className=c===BARBER?'sw barber':'sw';if(c!==BARBER)b.style.background=c;b.dataset.c=c;b.setAttribute('aria-label','Color '+c);
   b.onclick=()=>setColor(c);cb.appendChild(b);
 });
 const ci=document.createElement('input');
@@ -1279,7 +1293,7 @@ function bounds(){
   const m=Math.max(c-a,d-b)*0.05;
   return{x:a-m,y:b-m,w:c-a+2*m,h:d-b+2*m};
 }
-const safe=c=>/^#[0-9a-f]{3,8}$/i.test(c)?c:'#ffffff';
+const safe=c=>c===BARBER||/^#[0-9a-f]{3,8}$/i.test(c)?c:'#ffffff';
 function png(bb,s){
   const o=document.createElement('canvas');
   o.width=Math.max(1,Math.round(bb.w*s));o.height=Math.max(1,Math.round(bb.h*s));
@@ -1301,11 +1315,12 @@ function svgText(s,col){
   });
   return o;
 }
+const barberDef=d=>`<defs><pattern id="barber" patternUnits="userSpaceOnUse" width="${d}" height="${d}" patternTransform="rotate(45)"><rect width="${d}" height="${d}" fill="#fff"/><rect width="${d/2}" height="${d}" fill="#000"/><animateTransform attributeName="patternTransform" type="translate" from="0 0" to="${d} 0" dur="0.6s" repeatCount="indefinite" additive="sum"/></pattern></defs>`;
 function svg(bb){
   const f=n=>+n.toFixed(4);
   let o='';
   for(const s of strokes){
-    const p=s.p,n=p.length,col=safe(s.c);
+    const p=s.p,n=p.length,col=s.c===BARBER?'url(#barber)':safe(s.c);
     if(s.t==='i'){
       const im=IMG.get(s.id);
       if(im)o+=`<image data-img="${s.id}" x="${f(Math.min(p[0],p[2]))}" y="${f(Math.min(p[1],p[3]))}" width="${f(Math.abs(p[2]-p[0]))}" height="${f(Math.abs(p[3]-p[1]))}" preserveAspectRatio="none" href="${im.url}"/>`;
@@ -1332,7 +1347,7 @@ function svg(bb){
     o+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="${f(s.w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
   const k=4000/Math.max(bb.w,bb.h),vb=`${f(bb.x)} ${f(bb.y)} ${f(bb.w)} ${f(bb.h)}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(bb.w*k)}" height="${Math.round(bb.h*k)}"><rect x="${f(bb.x)}" y="${f(bb.y)}" width="${f(bb.w)}" height="${f(bb.h)}" fill="#000"/>${o}<metadata id="sketch-data">${escX(JSON.stringify({v:1,strokes}))}</metadata></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(bb.w*k)}" height="${Math.round(bb.h*k)}"><rect x="${f(bb.x)}" y="${f(bb.y)}" width="${f(bb.w)}" height="${f(bb.h)}" fill="#000"/>${strokes.some(x=>x.c===BARBER)?barberDef(16/k):''}${o}<metadata id="sketch-data">${escX(JSON.stringify({v:1,strokes}))}</metadata></svg>`;
 }
 /* ---------- import (open an SVG saved by this app) ---------- */
 const isNum=n=>typeof n==='number'&&isFinite(n);
