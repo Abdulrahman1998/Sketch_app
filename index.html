@@ -53,10 +53,13 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .sw.on{outline:2px solid #fff;outline-offset:2px}
 .custom{appearance:none;-webkit-appearance:none;background:conic-gradient(#f55,#fd5,#5f8,#5df,#58f,#d5f,#f55)}
 .custom::-webkit-color-swatch-wrapper,.custom::-webkit-color-swatch,.custom::-moz-color-swatch{opacity:0;border:0;padding:0}
-#tools{gap:2px;padding:0 8px 8px}
-#dotw{width:28px;height:40px;display:grid;place-items:center;flex:none}
-#dot{border-radius:50%;background:#fff}
-#size{flex:1;min-width:0;margin:0 6px;accent-color:#fff;height:40px}
+#tools{gap:2px;padding:0 8px 8px;justify-content:space-between}
+#sizes{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;margin:2px 8px 8px;padding:3px;background:#161616;border:1px solid var(--line);border-radius:16px}
+#sizes button{min-width:0;height:50px;padding:6px 0 0;display:flex;flex-direction:column;align-items:center;gap:2px;border:0;border-radius:12px;background:none;color:#8d8d8d;font:600 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums;touch-action:manipulation;transition:background .15s,color .15s,box-shadow .15s}
+#sizes button i{display:grid;place-items:center;height:18px}
+#sizes button i::after{content:"";width:var(--d);height:var(--d);border-radius:50%;background:currentColor}
+#sizes button:active{background:var(--on)}
+#sizes button.on{background:#fff;color:#000;box-shadow:0 0 0 1px #fff,0 2px 12px rgba(255,255,255,.28)}
 .btn{flex:none;width:40px;height:40px;display:grid;place-items:center;border:0;border-radius:12px;background:none;color:var(--fg);touch-action:manipulation}
 .btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .btn:disabled{opacity:.28}
@@ -75,10 +78,11 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   #colors{padding:6px 12px 4px;gap:8px}
   .sw{width:26px;height:26px}
   #tools{padding:0 6px 4px}
+  #sizes{margin:0 6px 4px;padding:2px}
+  #sizes button{height:42px;padding-top:4px;font-size:14px}
+  #sizes button i{height:15px}
   .btn{width:36px;height:36px;border-radius:10px}
   .btn svg{width:20px;height:20px}
-  #dotw{height:36px}
-  #size{height:34px}
   #tmenu button{padding:7px 10px;gap:10px}
   #tmenu button svg{width:20px;height:20px}
 }
@@ -128,10 +132,9 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 </div>
 <div id="bar">
   <div class="row" id="colors"></div>
+  <div id="sizes" role="radiogroup" aria-label="Size"></div>
   <div class="row" id="tools">
     <button class="btn" id="toolBtn" aria-label="Choose tool"></button>
-    <div id="dotw"><div id="dot"></div></div>
-    <input id="size" type="range" min="0.5" max="40" step="0.5" value="3" aria-label="Brush size">
     <button class="btn" id="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
     <button class="btn" id="redo" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
     <button class="btn" id="gridBtn" aria-label="Show or hide grid"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.33h16M4 14.67h16M9.33 4v16M14.67 4v16"/></svg></button>
@@ -889,11 +892,21 @@ ci.oninput=()=>setColor(ci.value);cb.appendChild(ci);
 function mark(){
   [...cb.children].forEach(b=>b.classList.toggle('on',b.dataset.c?b.dataset.c===color:!COLORS.includes(color)));
 }
-function dot(){
-  const d=$('dot'),s=Math.max(2,Math.min(tool==='text'?size/4:size,28));
-  d.style.width=d.style.height=s+'px';
-  const er=tool==='eraser';
-  d.style.background=er?'transparent':color;d.style.border=er?'1.5px solid #aaa':(color==='#000000'?'1px solid #777':'0');
+/* ten sizes per tool group: pen and shapes, eraser, text */
+const LV={p:[1,2,3,4,6,8,12,18,26,40],e:[2,4,8,12,16,20,24,28,34,40],t:[10,14,18,22,28,36,48,64,90,120]};
+const level=(g,n)=>LV[g].reduce((best,x,i)=>Math.abs(x-n)<Math.abs(LV[g][best]-n)?i:best,0);
+size=LV.p[level('p',size)];   /* snap a size saved by the old slider */
+for(let i=0;i<10;i++){
+  const b=document.createElement('button');
+  b.type='button';b.setAttribute('role','radio');b.setAttribute('aria-label','Size '+(i+1));
+  b.innerHTML=(i+1)+'<i></i>';
+  b.style.setProperty('--d',(3+i*13/9).toFixed(1)+'px');
+  b.onclick=()=>{size=LV[grp(tool)][i];dot();if(ed){ed.f=size/v.z;placeTA()}save()};
+  $('sizes').appendChild(b);
+}
+function dot(){   /* light up the active size */
+  const n=level(grp(tool),size);
+  [...$('sizes').children].forEach((b,i)=>{b.classList.toggle('on',i===n);b.setAttribute('aria-checked',i===n)});
 }
 const ICON={
   pen:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
@@ -913,9 +926,6 @@ function setTool(k){
   commitText();
   if(grp(tool)!==grp(k)){
     SZ[grp(tool)]=size;size=SZ[grp(k)];
-    const sl=$('size');
-    if(grp(k)==='t'){sl.min=10;sl.max=120;sl.step=1}else{sl.min=0.5;sl.max=40;sl.step=0.5}
-    sl.value=size;
   }
   if(k==='text')toast('Tap the canvas, then type');
   if(k==='select')toast('Drag a box around what to move');
@@ -931,8 +941,6 @@ for(const k in ICON){
 }
 $('toolBtn').onclick=()=>{$('menu').hidden=true;$('tmenu').hidden=!$('tmenu').hidden};
 setTool('pen');
-$('size').value=size;
-$('size').oninput=e=>{size=+e.target.value;dot();if(ed){ed.f=size/v.z;placeTA()}save()};
 $('undo').onclick=()=>{commitText();const m=mvs[mvs.length-1];if(m&&m.n===strokes.length){mvs.pop();if(m.er)strokes=m.before;else restore(m.list,m.before);redo.push(m);dirty=true;sched();save();return}if(!strokes.length){if(!wiped)return;strokes=wiped;wiped=null;fit();return}redo.push(strokes.pop());dirty=true;sched();save()};
 $('redo').onclick=()=>{commitText();if(!redo.length)return;const r=redo.pop();if(r.er){strokes=r.after;r.n=strokes.length;mvs.push(r)}else if(r.mv){restore(r.list,r.after);r.n=strokes.length;mvs.push(r)}else strokes.push(r);dirty=true;sched();save()};
 $('gridBtn').onclick=()=>{grid=!grid;dirty=true;sched();save()};
