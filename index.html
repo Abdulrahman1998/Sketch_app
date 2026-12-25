@@ -964,21 +964,19 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)');
 const sig=x=>x.p.join()+'|'+x.w;
 const union=list=>list.map(sb).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);
 function stopGlide(){if(glide){cancelAnimationFrame(glide);glide=0;save()}}
-function focusBox(b,gone){
+function focusBox(b){
   stopGlide();
-  const cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2,big=Math.max(b[2]-b[0],b[3]-b[1],1e-6);
-  const room=Math.min(W/Math.max(b[2]-b[0],1e-6),H/Math.max(b[3]-b[1],1e-6))*0.7;
-  let z=v.z;
-  if(z>room)z=room;                        /* too large for the screen: zoom out */
-  else if(big*z<48)z=Math.min(96/big,room); /* too small to see: zoom in */
-  z=clampZ(z);
-  const x0=(W/2-v.x)/v.z,y0=(H/2-v.y)/v.z,z0=v.z,t0=performance.now(),dur=calm.matches?0:450;
-  flash={b,gone,t:t0+dur};
+  const cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2;
+  const sx=cx*v.z+v.x,sy=cy*v.z+v.y;
+  const seen=sx>=0&&sx<=W&&sy>=0&&sy<=H;   /* already on screen: don't move */
+  const x0=v.x,y0=v.y,x1=W/2-cx*v.z,y1=H/2-cy*v.z;  /* zoom never changes */
+  const t0=performance.now(),dur=seen||calm.matches?0:450;
+  flash={b,t:t0+dur};
+  if(seen){sched();return}
   const step=now=>{
     const t=dur?Math.min(Math.max((now-t0)/dur,0),1):1;
     const k=t<.5?4*t*t*t:1-Math.pow(2-2*t,3)/2;
-    v.z=z0*Math.pow(z/z0,k);
-    v.x=W/2-(x0+(cx-x0)*k)*v.z;v.y=H/2-(y0+(cy-y0)*k)*v.z;
+    v.x=x0+(x1-x0)*k;v.y=y0+(y1-y0)*k;
     dirty=true;sched();
     if(t<1)glide=requestAnimationFrame(step);else{glide=0;save()}
   };
@@ -993,7 +991,7 @@ function drawFlash(){
   ctx.save();
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.globalAlpha=Math.max(a,0);ctx.lineWidth=2;ctx.strokeStyle='#4da3ff';ctx.fillStyle='rgba(77,163,255,.10)';
-  if(flash.gone)ctx.setLineDash([6,5]);
+  ctx.setLineDash([6,5]);
   ctx.beginPath();
   if(ctx.roundRect)ctx.roundRect(x,y,w,h,8);else ctx.rect(x,y,w,h);
   ctx.fill();ctx.stroke();
@@ -1005,11 +1003,13 @@ for(const id of ['undo','redo']){
   $(id).onclick=()=>{
     commitText();
     const before=new Map(strokes.map(x=>[x,sig(x)]));
+    const view={...v};
     run();
+    Object.assign(v,view);dirty=true;sched();save();   /* undoing Clear must not re-zoom */
     const now=new Set(strokes);
-    let list=strokes.filter(x=>before.get(x)!==sig(x)),gone=false;
-    if(!list.length){list=[...before.keys()].filter(x=>!now.has(x));gone=true}
-    if(list.length)focusBox(union(list),gone);
+    let list=strokes.filter(x=>before.get(x)!==sig(x));
+    if(!list.length)list=[...before.keys()].filter(x=>!now.has(x));
+    if(list.length)focusBox(union(list));
   };
 }
 cv.addEventListener('pointerdown',stopGlide,true);
