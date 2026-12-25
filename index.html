@@ -343,7 +343,19 @@ function circPts(s){
   for(let i=0;i<=360;i++){const t=i*Math.PI/180;o.push(cx+R*Math.cos(t),cy+R*Math.sin(t))}
   return o;
 }
-function rectPts(s){const [a,b,c,d]=s.p;return[a,b,c,b,c,d,a,d,a,b]}
+/* slightly rounded rectangle: its box and corner radius */
+function rbox(s){
+  const [a,b,c,d]=s.p,x0=Math.min(a,c),y0=Math.min(b,d),x1=Math.max(a,c),y1=Math.max(b,d);
+  return[x0,y0,x1,y1,Math.min(s.w*2,(x1-x0)*.12,(y1-y0)*.12)];
+}
+function rectPts(s){
+  const [x0,y0,x1,y1,r]=rbox(s),o=[];
+  [[x1-r,y0+r,-1],[x1-r,y1-r,0],[x0+r,y1-r,1],[x0+r,y0+r,2]].forEach(([cx,cy,q])=>{
+    for(let i=0;i<=8;i++){const t=(q+i/8)*Math.PI/2;o.push(cx+r*Math.cos(t),cy+r*Math.sin(t))}
+  });
+  o.push(o[0],o[1]);
+  return o;
+}
 /* part of the segment P->Q (t from 0 to 1) that lies closer than r to the segment A->B */
 function capsIv(px,py,qx,qy,ax,ay,bx,by,r){
   const dx=qx-px,dy=qy-py;
@@ -690,9 +702,12 @@ function path(c,s){
   if(s.t==='x'){drawText(c,s);return}
   if(s.t==='l'){drawPoly(c,s);return}
   if(s.t){
-    c.strokeStyle=s.c;c.lineWidth=s.w;c.lineJoin=s.t==='r'?'miter':'round';
+    c.strokeStyle=s.c;c.lineWidth=s.w;c.lineJoin='round';
     if(s.t==='c')c.arc((p[0]+p[2])/2,(p[1]+p[3])/2,Math.abs(p[2]-p[0])/2,0,6.2832);
-    else c.rect(p[0],p[1],p[2]-p[0],p[3]-p[1]);
+    else{
+      const [x0,y0,x1,y1,r]=rbox(s);
+      c.moveTo(x0+r,y0);c.arcTo(x1,y0,x1,y1,r);c.arcTo(x1,y1,x0,y1,r);c.arcTo(x0,y1,x0,y0,r);c.arcTo(x0,y0,x1,y0,r);c.closePath();
+    }
     if(s.fl){c.fillStyle=s.c;c.fill()}
     c.stroke();return;
   }
@@ -1235,7 +1250,7 @@ function svg(bb){
     }
     if(s.t==='x'){o+=svgText(s,col);continue}
     if(s.t==='c'){o+=`<circle cx="${f((p[0]+p[2])/2)}" cy="${f((p[1]+p[3])/2)}" r="${f(Math.abs(p[2]-p[0])/2)}" fill="none" stroke="${col}" stroke-width="${f(s.w)}"/>`;continue}
-    if(s.t==='r'){o+=`<rect x="${f(Math.min(p[0],p[2]))}" y="${f(Math.min(p[1],p[3]))}" width="${f(Math.abs(p[2]-p[0]))}" height="${f(Math.abs(p[3]-p[1]))}" fill="${s.fl?col:'none'}" stroke="${col}" stroke-width="${f(s.w)}"/>`;continue}
+    if(s.t==='r'){o+=`<rect x="${f(Math.min(p[0],p[2]))}" y="${f(Math.min(p[1],p[3]))}" width="${f(Math.abs(p[2]-p[0]))}" height="${f(Math.abs(p[3]-p[1]))}" rx="${f(rbox(s)[4])}" fill="${s.fl?col:'none'}" stroke="${col}" stroke-width="${f(s.w)}"/>`;continue}
     if(s.t==='l'){
       let d='';
       trace(s,(x,y)=>d+=`M${f(x)} ${f(y)}`,(x,y)=>d+=`L${f(x)} ${f(y)}`,(...a)=>d+='C'+a.map(f).join(' '));
