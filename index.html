@@ -630,6 +630,39 @@ async function addPicture(file){
 }
 $('pic').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)addPicture(f)};
 
+/* ---------- copy a rectangle out of a picture ---------- */
+function finishCrop(cancel){
+  const q=mq;mq=null;sched();
+  if(cancel||!q)return;
+  const x0=Math.min(q.x0,q.x1),y0=Math.min(q.y0,q.y1),x1=Math.max(q.x0,q.x1),y1=Math.max(q.y0,q.y1);
+  if((x1-x0)*v.z<6||(y1-y0)*v.z<6)return;
+  const box=s=>[Math.min(s.p[0],s.p[2]),Math.min(s.p[1],s.p[3]),Math.max(s.p[0],s.p[2]),Math.max(s.p[1],s.p[3])];
+  const hit=strokes.filter(s=>{if(s.t!=='i'||!IMG.has(s.id))return false;const b=box(s);return b[0]<x1&&b[2]>x0&&b[1]<y1&&b[3]>y0});
+  if(!hit.length){toast('Draw the box over a picture');return}
+  /* the top picture under the starting point, otherwise the top one the box touches */
+  const src=[...hit].reverse().find(s=>{const b=box(s);return q.x0>=b[0]&&q.x0<=b[2]&&q.y0>=b[1]&&q.y0<=b[3]})||hit[hit.length-1];
+  const b=box(src),{img,url}=IMG.get(src.id),kx=img.naturalWidth/(b[2]-b[0]),ky=img.naturalHeight/(b[3]-b[1]);
+  const sx=Math.max(0,Math.round((x0-b[0])*kx)),sy=Math.max(0,Math.round((y0-b[1])*ky));
+  const sw=Math.min(img.naturalWidth,Math.round((x1-b[0])*kx))-sx,sh=Math.min(img.naturalHeight,Math.round((y1-b[1])*ky))-sy;
+  if(sw<1||sh<1){toast('That part is too small to copy');return}
+  const c=document.createElement('canvas');c.width=sw;c.height=sh;
+  c.getContext('2d').drawImage(img,sx,sy,sw,sh,0,0,sw,sh);
+  /* system clipboard (always PNG), started while the finger lift still counts as a user action */
+  let clip=Promise.reject();
+  try{clip=navigator.clipboard.write([new ClipboardItem({'image/png':new Promise(r=>c.toBlob(r,'image/png'))})])}catch(e){}
+  addCrop(c,url.startsWith('data:image/jpeg'),[b[0]+sx/kx,b[1]+sy/ky,b[0]+(sx+sw)/kx,b[1]+(sy+sh)/ky],clip);
+}
+async function addCrop(c,jpeg,p,clip){
+  const id='im_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+  await regImg(id,c.toDataURL(jpeg?'image/jpeg':'image/png',0.92),true);
+  const off=28/v.z,st={t:'i',c:'#ffffff',w:1e-6,id,p:p.map(n=>rd4(n+off))};
+  setTool('select');
+  const before=strokes,after=before.concat(st);
+  strokes=after;mvs.push({er:1,before,after,n:after.length});redo=[];
+  selectList([st]);save();
+  clip.then(()=>toast('Copied. Move the new piece, or paste it elsewhere.'),()=>toast('Copy added to the drawing. Move or resize it.'));
+}
+
 /* ---------- paste a picture from the clipboard ---------- */
 async function pasteClip(){
   commitText();
@@ -929,6 +962,7 @@ cv.addEventListener('pointerdown',e=>{
   if(P.size===1&&tool==='hand'){const p=pos(e);mode=8;g={px:p.x,py:p.y,vx:v.x,vy:v.y};return}
   if(P.size===1&&tool==='poly'){mode=9;ghost=toW(P.get(e.pointerId));sched();return}
   if(P.size===1&&tool==='text'){mode=4;tapOK=true;tapS=pos(e);return}
+  if(P.size===1&&tool==='crop'){const [x,y]=toW(P.get(e.pointerId));commitText();mode=10;mq={x0:x,y0:y,x1:x,y1:y};sched();return}
   if(P.size===1&&tool==='select'){
     const pp=P.get(e.pointerId),[x,y]=toW(pp);
     const hd=handleAt(pp);
@@ -957,6 +991,7 @@ cv.addEventListener('pointermove',e=>{
     sched();
   }else{
     P.set(e.pointerId,pos(e));
+    if(mode===10&&mq){[mq.x1,mq.y1]=toW(P.get(e.pointerId));sched()}
     if(mode>=5&&mode<=7){
       const [x,y]=toW(P.get(e.pointerId));
       if(mode===5){mq.x1=x;mq.y1=y}
@@ -987,6 +1022,7 @@ function up(e,cancel){
   ring(null);
   if(mode===1&&cur){if(cancel)cur=null;else commit()}
   if(mode===5)finishMarquee(cancel);
+  if(mode===10)finishCrop(cancel);
   if(mode===9&&ghost){if(!cancel)addPoint(ghost);ghost=null;sched()}
   if(P.size===0){mode=0;g=null;save();sched()}
   else if(mode===2){
@@ -1105,9 +1141,10 @@ const ICON={
   poly:'<path d="M4 18L9 7l6 9 5-10"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/>',
   text:'<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
   select:'<rect x="3" y="3" width="13" height="13" stroke-dasharray="3 2.5"/><path d="M12 12l8 3-3.2 1.3L15 20z"/>',
+  crop:'<path d="M7 2v15h15M2 7h15v15"/>',
   hand:'<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>'
 };
-const NAMES={pen:'Pen',eraser:'Eraser',circle:'Circle',rect:'Rectangle',frect:'Filled rectangle',poly:'Continuous line',text:'Text',select:'Select and move',hand:'Move view'};
+const NAMES={pen:'Pen',eraser:'Eraser',circle:'Circle',rect:'Rectangle',frect:'Filled rectangle',poly:'Continuous line',text:'Text',select:'Select and move',crop:'Copy part of picture',hand:'Move view'};
 const svgI=k=>`<svg viewBox="0 0 24 24">${ICON[k]}</svg>`;
 const grp=t=>t==='eraser'?'e':t==='text'?'t':'p';
 function setTool(k){
@@ -1120,8 +1157,9 @@ function setTool(k){
   }
   if(k==='text')toast('Tap the canvas, then type');
   if(k==='select')toast('Drag a box around what to move');
+  if(k==='crop')toast('Drag a box over a picture to copy that part');
   if(k==='hand')toast('Drag with one finger to move around');
-  cv.style.cursor=k==='hand'?'grab':'';
+  cv.style.cursor=k==='hand'?'grab':k==='crop'?'crosshair':'';
   tool=k;$('toolBtn').innerHTML=svgI(k);$('tmenu').hidden=true;dot();
   [...$('tmenu').children].forEach(b=>b.classList.toggle('on',b.dataset.k===k));
 }
