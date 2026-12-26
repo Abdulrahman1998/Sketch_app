@@ -142,6 +142,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
     <button id="sF" aria-label="Filled or outline" hidden></button>
     <button id="slock" aria-label="Lock selected" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.7-1.5"/></svg></button>
     <button id="sdel" aria-label="Delete selected"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+    <button id="sfront" aria-label="Bring to front" title="Bring to front"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" style="fill:currentColor"/><path d="M5 15H4V5a1 1 0 011-1h10v1"/></svg></button>
     <button id="scopy" aria-label="Copy selected"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg></button>
   </div>
   <div id="linebar" hidden>
@@ -1202,6 +1203,16 @@ function ui(){
     }
   }
 }
+
+$('sfront').onclick=()=>{
+  if(!sel)return;
+  const list=sel.list;
+  commitSel();
+  const set=new Set(list),before=strokes,top=before.filter(s=>set.has(s)),after=before.filter(s=>!set.has(s)).concat(top);
+  if(after.some((s,i)=>s!==before[i])){strokes=after;mvs.push({er:1,before,after,n:after.length});redo=[];save()}
+  selectList(top);
+  toast('Brought to front');
+};
 
 $('slock').onclick=()=>{
   if(!sel)return;
