@@ -1350,7 +1350,7 @@ function png(bb,s){
   if(!c)return Promise.resolve(null);
   c.fillStyle='#000';c.fillRect(0,0,o.width,o.height);
   c.setTransform(s,0,0,s,-bb.x*s,-bb.y*s);
-  for(const k of strokes)path(c,{...k,c:safe(k.c),w:Math.max(k.w,1.2/s)});
+  for(const k of strokes)path(c,{...k,c:k.c===BARBER?'#ffffff':safe(k.c),w:Math.max(k.w,1.2/s)});
   return new Promise(r=>o.toBlob(r,'image/png'));
 }
 const escX=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -1369,7 +1369,7 @@ function svg(bb){
   const f=n=>+n.toFixed(4);
   let o='';
   for(const s of strokes){
-    const p=s.p,n=p.length,col=s.c===BARBER?'url(#barber)':safe(s.c);
+    const p=s.p,n=p.length,col=s.c===BARBER?'#ffffff':safe(s.c);
     if(s.t==='i'){
       const im=IMG.get(s.id);
       if(im)o+=`<image data-img="${s.id}" x="${f(Math.min(p[0],p[2]))}" y="${f(Math.min(p[1],p[3]))}" width="${f(Math.abs(p[2]-p[0]))}" height="${f(Math.abs(p[3]-p[1]))}" preserveAspectRatio="none" href="${im.url}"/>`;
@@ -1396,7 +1396,7 @@ function svg(bb){
     o+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="${f(s.w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
   const k=4000/Math.max(bb.w,bb.h),vb=`${f(bb.x)} ${f(bb.y)} ${f(bb.w)} ${f(bb.h)}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(bb.w*k)}" height="${Math.round(bb.h*k)}"><rect x="${f(bb.x)}" y="${f(bb.y)}" width="${f(bb.w)}" height="${f(bb.h)}" fill="#000"/>${strokes.some(x=>x.c===BARBER)?barberDef(+(Math.max(bb.w,bb.h)/30).toFixed(4)):''}${o}<metadata id="sketch-data">${escX(JSON.stringify({v:1,strokes}))}</metadata></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(bb.w*k)}" height="${Math.round(bb.h*k)}"><rect x="${f(bb.x)}" y="${f(bb.y)}" width="${f(bb.w)}" height="${f(bb.h)}" fill="#000"/>${o}<metadata id="sketch-data">${escX(JSON.stringify({v:1,strokes}))}</metadata></svg>`;
 }
 /* ---------- import (open an SVG saved by this app) ---------- */
 const isNum=n=>typeof n==='number'&&isFinite(n);
