@@ -494,8 +494,34 @@ function bakeErasers(arr){
   }
   return out;
 }
+/* erasing a picture: punch see-through holes in a copy of it, so undo keeps the original */
+function eraseImg(s,E){
+  const im=IMG.get(s.id);
+  if(s.t!=='i'||s.lk||!im)return s;
+  const x=Math.min(s.p[0],s.p[2]),y=Math.min(s.p[1],s.p[3]),w=Math.abs(s.p[2]-s.p[0]),h=Math.abs(s.p[3]-s.p[1]);
+  const ep=E.p,r=E.w/2,box=[x-r,y-r,x+w+r,y+h+r];
+  let hit=false;
+  for(let i=0;i<ep.length&&!hit;i+=2){const j=i+2<ep.length?i+2:i;hit=segHit(ep[i],ep[i+1],ep[j],ep[j+1],box)}
+  if(!hit)return s;
+  const iw=im.img.naturalWidth,ih=im.img.naturalHeight,c=document.createElement('canvas');
+  c.width=c.naturalWidth=iw;c.height=c.naturalHeight=ih;
+  const g=c.getContext('2d');
+  g.drawImage(im.img,0,0,iw,ih);
+  g.setTransform(iw/w,0,0,ih/h,-x*iw/w,-y*ih/h);
+  g.globalCompositeOperation='destination-out';
+  g.beginPath();g.arc(ep[0],ep[1],r,0,Math.PI*2);g.fill();
+  g.lineWidth=E.w;g.lineCap=g.lineJoin='round';
+  g.beginPath();g.moveTo(ep[0],ep[1]);
+  for(let i=2;i<ep.length;i+=2)g.lineTo(ep[i],ep[i+1]);
+  g.stroke();
+  const id='im_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36),url=c.toDataURL('image/png');
+  IMG.set(id,{img:c,url});   /* shows at once, without waiting for the reload */
+  regImg(id,url,true);
+  return{...s,id};
+}
 function doErase(E){
-  const before=strokes,after=eraseCut(before,E,false);
+  const before=strokes,cut=eraseCut(before,E,false),holed=cut.map(s=>eraseImg(s,E));
+  const after=holed.some((s,i)=>s!==cut[i])?holed:cut;
   if(after===before)return;
   strokes=after;
   mvs.push({er:1,before,after,n:after.length});
